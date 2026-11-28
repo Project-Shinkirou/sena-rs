@@ -11,6 +11,8 @@ fn main() {
         .expect("Cargo must provide the core build target and profile");
     if manifest.target.ends_with("-apple-darwin") {
         println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libshinki_emu_sena_rs.dylib");
+    } else if manifest.target.contains("-apple-ios") {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/sena-rs.framework/sena-rs");
     }
     assert!(
         matches!(
@@ -31,6 +33,10 @@ fn main() {
         .expect("locating the fork source root");
     manifest.licenses = vec![
         BuildAsset { source: root.join("LICENSE-MPL-2.0"), dest: "licenses/sena-rs/LICENSE-MPL-2.0".into() },
+        BuildAsset {
+            source: root.join(".shinki/MS-PGothic.txt"),
+            dest: "licenses/sena-rs/MS-PGothic.txt".into(),
+        },
     ];
     write_core_build_manifest(&manifest).expect("writing sena-rs core-build.json");
 }

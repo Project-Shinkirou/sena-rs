@@ -11,9 +11,15 @@ Specifically, targeted for the game "Koikake".
 
 `shinki-latest` merges upstream `main` at `7f633dbb89408297827d6c1857eb8e97dc363dff`; the only upstream release tag is a prerelease. Published Shinki history and adapter integration remain intact.
 
-The merge combines upstream movie audio and raster bindings with embedded pause/resume and offscreen rendering. Save restoration keeps the load-generation notification, the loaded checkpoint and upstream click-wait, tips, BGV and dynamic-string state. The pinned Shinki Kira dependency retains its teardown fixes and the upstream codec feature selection. Only the adapter requires Rust 1.98 and edition 2024.
+The merge combines upstream movie audio and raster bindings with embedded pause/resume and offscreen rendering. Save restoration keeps the load-generation notification, the loaded checkpoint and upstream click-wait, tips, BGV and dynamic-string state. The pinned Shinki Kira dependency retains its teardown fixes and the upstream codec feature selection. The adapter uses Rust 1.99 and edition 2024.
 The standalone desktop request dispatcher also handles the adapter's explicit cursor visibility request. Cursor-hide duration remains stored native state with an unsupported-operation warning, matching the adapter; no timer units are invented.
 
+
+## ShinkiEMU core CI
+
+CI runs the fork's locked `shinki-emu-sena-rs` adapter tests with `diagnostic-bridge` and reports builds for Windows, Linux, both macOS architectures, and the three iOS device/simulator targets. For iOS, tests run on the macOS host and CI links the iOS framework input without signing it.
+
+The original [MS PGothic fallback](.shinki/MS-PGothic.txt) stays embedded. This workflow does not stage or upload binaries. Redistribution requires separate authorization for the complete embedded font.
 
 ## Example screenshots
 
