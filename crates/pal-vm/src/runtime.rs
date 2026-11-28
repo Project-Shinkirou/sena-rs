@@ -19242,6 +19242,7 @@ mod tests {
         script.extend_from_slice(body);
         let point_dat: Vec<u8> = point_offsets.iter().flat_map(|o| o.to_le_bytes()).collect();
         CoreAssets {
+            native_build: Default::default(),
             script: asset("Script.src", script),
             file_dat: asset("File.dat", Vec::new()),
             text_dat: asset("Text.dat", Vec::new()),
@@ -19254,6 +19255,7 @@ mod tests {
             script_check_value: 0,
             script_entry_pc: SCRIPT_CODE_BASE,
             extended_softpal: false,
+            registered_softpal: false,
             graphic_index: None,
         }
     }
@@ -19945,6 +19947,7 @@ mod tests {
         runtime.stack.push(0);
         let outcome = runtime.dispatch_save_stub(1, &assets, Nls::ShiftJis, None, None);
         assert!(matches!(outcome, ExtCallOutcome::Value(1)));
+        assert_eq!(runtime.load_generation(), 1);
         assert!(runtime.save_state.armed, "a loaded game must remain saveable");
         assert!(runtime.save_state.resume_checkpoint.is_none());
         assert_eq!(runtime.save_state.checkpoint.as_ref().unwrap().pc, 0x1000);
@@ -19953,6 +19956,7 @@ mod tests {
         let outcome = runtime.dispatch_save_stub(0, &assets, Nls::ShiftJis, None, None);
         assert!(matches!(outcome, ExtCallOutcome::Value(1)));
         assert_eq!(runtime.save_state.snapshots.get(&1).unwrap().pc, 0x1000);
+        assert_eq!(runtime.load_generation(), 1);
     }
 
     #[test]

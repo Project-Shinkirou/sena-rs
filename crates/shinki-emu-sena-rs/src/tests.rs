@@ -9,8 +9,7 @@ fn query_rejects_incompatible_versions_without_returning_a_table() {
     }
 }
 
-#[test]
-fn descriptor_and_startup_schema_satisfy_the_abi_contract() {
+fn initialize_test_diagnostics() {
     let diagnostics = Diagnostics {
         header: Header::of::<Diagnostics>(),
         context: std::ptr::null_mut(),
@@ -19,8 +18,13 @@ fn descriptor_and_startup_schema_satisfy_the_abi_contract() {
     };
     unsafe extern "C" fn emit(_: *mut c_void, _: *const LogRecord) {}
     unsafe extern "C" fn flush(_: *mut c_void) {}
+    assert_eq!(unsafe { initialize(&diagnostics, std::ptr::null_mut()) }, OK);
+}
+
+#[test]
+fn descriptor_and_startup_schema_satisfy_the_abi_contract() {
+    initialize_test_diagnostics();
     unsafe {
-        assert_eq!(initialize(&diagnostics, std::ptr::null_mut()), OK);
         let mut descriptor = std::mem::zeroed::<Descriptor>();
         assert_eq!(describe(&mut descriptor, std::ptr::null_mut()), OK);
         assert_eq!(descriptor.validate(), Ok(()));
@@ -139,25 +143,52 @@ fn raster_configuration_is_independent_of_logical_extent() {
 }
 
 #[test]
-fn probe_recognizes_only_koikake_executable_or_steam_identity() {
-    let root = std::env::temp_dir().join(format!("sena-probe-{}", std::process::id()));
+fn probe_requires_a_real_startup_script_and_does_not_write_saves() {
+    initialize_test_diagnostics();
+
+    let directory = std::env::temp_dir().join(format!("sena-probe-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let root = directory.join("game");
+    let assets = root.join("assets");
+    let script_path = assets.join("Script.src");
     std::fs::create_dir(&root).unwrap();
-    assert!(!config::matches_game(&root));
+    std::fs::create_dir(&assets).unwrap();
+    std::fs::write(root.join("archive.dat"), b"assets").unwrap();
+    let check = |expected| {
+        let mut result = std::mem::MaybeUninit::<ProbeResult>::uninit();
+        unsafe {
+            assert_eq!(
+                probe(
+                    Bytes::new(root.to_str().unwrap().as_bytes()),
+                    result.as_mut_ptr(),
+                    std::ptr::null_mut(),
+                ),
+                expected
+            );
+            let result = result.assume_init();
+            if expected == OK {
+                assert_eq!(result.game_id.text(8).unwrap(), "12345678");
+                assert_eq!(result.format.text(64).unwrap(), "softpal.sv20");
+            } else {
+                assert_eq!(result.game_id.len, 0);
+            }
+        }
+        assert!(!root.join("save").exists());
+    };
+    let mut script = *b"Sv20\x78\x56\x34\x12\x0c\x00\x00\x00\x15\x00\x01\x00";
+    std::fs::write(&script_path, script).unwrap();
+    check(OK);
+    script[8] = 16;
+    std::fs::write(&script_path, script).unwrap();
+    check(NO_MATCH);
+    std::fs::remove_file(script_path).unwrap();
+    std::fs::write(root.join("koikake.exe"), []).unwrap();
     std::fs::write(root.join("Game.exe"), []).unwrap();
-    assert!(!config::matches_game(&root));
-    std::fs::write(root.join("steam_appid.txt"), "2242711").unwrap();
-    assert!(!config::matches_game(&root));
-    std::fs::write(root.join("steam_appid.txt"), "2242710\n").unwrap();
-    assert!(config::matches_game(&root));
-    std::fs::write(root.join("steam_appid.txt"), [b'2'; 33]).unwrap();
-    assert!(!config::matches_game(&root));
-    std::fs::remove_file(root.join("Game.exe")).unwrap();
-    std::fs::write(root.join("steam_appid.txt"), "2242710").unwrap();
-    assert!(!config::matches_game(&root));
-    std::fs::create_dir(root.join("koikake.exe")).unwrap();
-    assert!(!config::matches_game(&root));
-    std::fs::remove_dir(root.join("koikake.exe")).unwrap();
-    std::fs::write(root.join("KOIKAKE.EXE"), []).unwrap();
-    assert!(config::matches_game(&root));
-    std::fs::remove_dir_all(root).unwrap();
+    std::fs::write(root.join("steam_appid.txt"), b"2242710").unwrap();
+    check(NO_MATCH);
+    script[8] = 12;
+    std::fs::write(directory.join("Script.src"), script).unwrap();
+    std::fs::write(root.join("archive.dat"), b"..").unwrap();
+    check(NO_MATCH);
+    std::fs::remove_dir_all(directory).unwrap();
 }

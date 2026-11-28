@@ -1,12 +1,33 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
-use pal_asset::{LoadedAsset, ResourceManager};
+use pal_asset::{LoadedAsset, Nls, ResourceManager};
 use pal_script::{PointTable, ScriptImage};
 
 use crate::config::SystemDat;
 
 pub(crate) mod native_profile;
 pub use native_profile::NativeBuild;
+
+/// Recognize the startup script without reading saved state or booting the VM.
+/// Returns the native script check value used to distinguish save identities.
+pub fn probe_initial_script(root: &Path) -> anyhow::Result<u32> {
+    let mut resources = ResourceManager::for_probe(root, Nls::ShiftJis)?;
+    let last_path_wins = native_profile::has_registered_dispatch_exports_with(|name| {
+        resources.read_probe_file(name).ok()
+    });
+    resources.set_last_path_wins(last_path_wins);
+    resources.select_archive_profile(0)?;
+    let asset = resources.open("Script.src")?;
+    let script = ScriptImage::parse(&asset.bytes)?;
+    let pc = script.entry_pc() as usize;
+    anyhow::ensure!(
+        pc >= script.code_base() as usize && pc.is_multiple_of(4)
+            && script.len().saturating_sub(pc) >= 4,
+        "SoftPAL entry point is outside the script code"
+    );
+    Ok(script.check_value())
+}
 
 #[derive(Debug)]
 pub struct CoreAssets {

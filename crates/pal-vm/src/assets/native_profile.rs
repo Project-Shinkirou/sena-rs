@@ -138,6 +138,12 @@ fn identify_candidates(
 }
 
 pub(crate) fn has_registered_dispatch_exports(root: &Path) -> bool {
+    has_registered_dispatch_exports_with(|name| vfs::read_all(&root.join(name)).ok())
+}
+
+pub(super) fn has_registered_dispatch_exports_with(
+    read: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> bool {
     [
         "dll/Pal.dll",
         "dll/PAL.dll",
@@ -147,7 +153,7 @@ pub(crate) fn has_registered_dispatch_exports(root: &Path) -> bool {
         "PAL.dll",
     ]
     .into_iter()
-    .filter_map(|name| vfs::read_all(&root.join(name)).ok())
+    .filter_map(read)
     .any(|bytes| {
         has_export(&bytes, b"PalSystemPathInit")
             && has_export(&bytes, b"PalGetChangeWindowModeTime")

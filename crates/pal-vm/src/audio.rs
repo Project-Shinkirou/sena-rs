@@ -54,11 +54,13 @@ impl AudioSystem {
     /// Call on the game owner thread, never from an audio callback.
     pub fn shutdown(&mut self) -> anyhow::Result<()> {
         self.enabled = false;
-        if let Some(mut manager) = self.manager.take() {
-            #[cfg(not(target_arch = "wasm32"))]
+        let manager = self.manager.take();
+        #[cfg(all(feature = "device-audio", not(feature = "host-audio"), not(target_arch = "wasm32")))]
+        if let Some(mut manager) = manager {
             manager.backend_mut().stop_and_join()?;
-            drop(manager);
         }
+        #[cfg(not(all(feature = "device-audio", not(feature = "host-audio"), not(target_arch = "wasm32"))))]
+        drop(manager);
         Ok(())
     }
 

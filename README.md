@@ -65,20 +65,17 @@ geometry with `confirm_window_geometry`; this never changes the renderer size.
 
 ## Shinki Embedded
 
-The `shinki` branch builds on fork commit
-`5fd1a8e37600fb917e053f633671560df9ca42a7`, which is upstream
-`37ab17558e0c7d26ebfb1dccfa981ba529a6630b` plus generic offscreen/lifetime and save
-fixes. It adds `crates/shinki-emu-sena-rs`, a thin C ABI adapter for **Koikake**, not a
-general SoftPAL compatibility claim. The original MPL-2.0 source and history remain intact.
+`crates/shinki-emu-sena-rs` is a C ABI adapter for Sena's native VM. Directory
+recognition does not expand the coverage verified by upstream.
 
 The descriptor identifies the engine as `family_id = "softpal"` (shown as `SoftPAL`) and
 this emulator as `plugin_id = "sena-rs"`, the upstream repository name (shown as `Sena`). These are independent identities: another
 SoftPAL emulator may coexist under its own plugin ID. This does not expand Sena's
 supported-title range or change its native save identity.
 
-Build from this standalone fork with Rust 1.92 or newer and MSVC build tools.
-The ABI and host-side build helper use
-`Project-Shinkirou/ShinkiEMU@cb8d9dd22d7d0ab129085b324c94d6dc81fa19e3`
+Build from this standalone fork with Rust 1.98 or newer and MSVC build tools for
+the Windows target. The ABI and host-side build helper use
+`Project-Shinkirou/ShinkiEMU@9cd899babbb54cbc84c3e9fbddfe192c2f9200c8`
 (C ABI 3), with no adjacent host checkout required. Kira 0.12.1 is pinned to
 `523790dbb7ddea5ca432f375a9f3180923f2ea1e` with explicit native CPAL worker shutdown:
 
@@ -90,8 +87,8 @@ cargo test --locked -p shinki-emu-sena-rs --lib
 `build.rs` records the actual target/profile and `LICENSE-MPL-2.0` in
 `OUT_DIR/core-build.json`; Cargo produces `shinki_emu_sena_rs.dll`.
 The embedded adapter accepts Windows x64 MSVC, Linux x64 GNU, both macOS
-architectures and iOS device/simulator targets. macOS uses a `cdylib` with
-`diagnostic-bridge`; iOS statically links the `rlib` without that feature.
+architectures and iOS device/simulator targets. ShinkiEMU uses a `cdylib` with
+`diagnostic-bridge` on the desktop and in its signed iOS Manager Framework.
 Game archives and release-specific fonts come from the user's game tree; the upstream
 `pal-vm/src/default.ttf` fallback is embedded into the library, not a separate
 core Resource. Its SFNT metadata identifies Microsoft-supplied MS PGothic
@@ -124,10 +121,11 @@ font path without creating a Runtime, running bytecode, initializing devices or
 writing files. Archive-name NLS remains separate from the text language.
 
 Prerequisites are a real native GPU and Kira audio device, a window-capable host,
-and complete Koikake resources/fonts. The probe recognizes `koikake.exe`, or
-`Game.exe` with `steam_appid.txt` containing Koikake's Steam app ID `2242710`.
-`Game.exe` alone does not identify a supported SoftPAL title. Explicit opening
-also supports an imported resource directory without these markers.
+and complete game resources/fonts. The read-only probe follows the native
+initial archive profile to `Script.src`; it checks the `Sv20` header and an
+aligned in-range entry point. The probe reads only within the selected root and
+bounds its input; an executable or Steam app ID alone is not a match. A
+successful probe does not establish runtime compatibility.
 Native cursor-null is forwarded; upstream cursor-autohide remains only stored
 state because upstream has no timer or documented units. Native aspect-mode sprite
 transforms are retained, not translated into a host resize constraint.

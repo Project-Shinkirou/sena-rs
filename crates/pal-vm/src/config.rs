@@ -398,3 +398,30 @@ pub fn load_system_ini(root: &Path, nls: Nls) -> anyhow::Result<Option<IniFile>>
     }
     Ok(Some(load_ini_nls(&path, nls)?))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_dat_is_read_only_from_the_native_save_folder() {
+        let root = std::env::temp_dir().join(format!("sena-system-dat-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let misplaced = root.join(SystemDat::FILE_NAME);
+        let bytes = [0xab, 0xcd, 0x78, 0x56, 0x34, 0x12];
+        std::fs::write(&misplaced, bytes).unwrap();
+        assert!(SystemDat::load_optional(&root).unwrap().is_none());
+
+        let save = root.join("save");
+        std::fs::create_dir(&save).unwrap();
+        let native = save.join(SystemDat::FILE_NAME);
+        std::fs::write(&native, bytes).unwrap();
+        let loaded = SystemDat::load_optional(&root).unwrap().unwrap();
+        assert!(loaded.matches_script_check(0x12345678));
+        assert!(!loaded.matches_script_check(0x12345679));
+        assert_eq!(loaded.path, native);
+        assert_eq!(std::fs::read(&native).unwrap(), bytes);
+        assert_eq!(std::fs::read(misplaced).unwrap(), bytes);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

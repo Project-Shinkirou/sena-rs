@@ -1,4 +1,4 @@
-//! Koikake's native PAL VM, GPU compositor, Kira audio and saves behind one C ABI.
+//! The native SoftPAL VM, GPU compositor, Kira audio and saves behind one C ABI.
 mod config;
 mod platform;
 mod session;
@@ -32,7 +32,12 @@ const API: CoreApi = CoreApi {
 };
 struct Formats([Bytes; 1]);
 unsafe impl Sync for Formats {}
-static FORMATS: Formats = Formats([text("softpal-koikake")]);
+const FORMAT: Bytes = text("softpal.sv20");
+static FORMATS: Formats = Formats([FORMAT]);
+thread_local! {
+    // Probe output is borrowed until the next ordinary call on the owner thread.
+    static PROBE_ID: std::cell::Cell<[u8; 8]> = const { std::cell::Cell::new([0; 8]) };
+}
 
 /// Static registration uses this same function. Query never creates native state.
 ///
@@ -165,15 +170,19 @@ unsafe extern "C" fn probe(path: Bytes, output: *mut ProbeResult, error: *mut Er
             reserved: 0,
         };
         let root = config::game_root(path.text(32768).map_err(check)?);
-        if !config::matches_game(&root) {
-            return Err(fail(
-                NO_MATCH,
-                "Koikake executable or Steam identity not found",
-            ));
-        }
+        let check = pal_vm::assets::probe_initial_script(&root)
+            .map_err(|_| fail(NO_MATCH, "no valid SoftPAL startup script"))?;
+        let game_id = PROBE_ID.with(|storage| {
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            storage.set(std::array::from_fn(|i| HEX[((check >> (28 - 4 * i)) & 15) as usize]));
+            Bytes {
+                data: storage.as_ptr().cast(),
+                len: 8,
+            }
+        });
         *output = ProbeResult {
-            game_id: text("koikake"),
-            format: text("softpal-koikake"),
+            game_id,
+            format: FORMAT,
             confidence_permyriad: 8000,
             reserved: 0,
         };

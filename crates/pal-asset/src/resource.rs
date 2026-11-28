@@ -30,6 +30,7 @@ pub struct ResourceManager {
     pacs: HashMap<PathBuf, PacArchive>,
     language_archive: Option<String>,
     last_path_wins: bool,
+    probe_budget: Option<usize>,
 }
 
 impl ResourceManager {
@@ -41,7 +42,25 @@ impl ResourceManager {
             pacs: HashMap::new(),
             language_archive: None,
             last_path_wins: false,
+            probe_budget: None,
         }
+    }
+
+    /// Limit native recognition to files inside the selected root.
+    pub fn for_probe(root: &Path, nls: Nls) -> Result<Self> {
+        let root = root
+            .canonicalize()
+            .map_err(|error| AssetError::io(root, error))?;
+        let mut manager = Self::new(root, nls);
+        manager.probe_budget = Some(64 * 1024 * 1024);
+        Ok(manager)
+    }
+
+    /// Read a root-relative file through the same budget used by recognition.
+    pub fn read_probe_file(&mut self, name: &str) -> Result<Vec<u8>> {
+        let path = self.root.join(name);
+        let path = self.confined_file(path)?;
+        self.read_loose(&path)
     }
 
     pub fn bootstrap(root: impl Into<PathBuf>, nls: Nls) -> Result<Self> {
@@ -96,6 +115,11 @@ impl ResourceManager {
             Err(err) => return Err(err),
         };
         let paths = parse_archive_dat_profile(&archive.bytes, self.nls, profile)?;
+        if self.probe_budget.is_some() && paths.len() > 64 {
+            return Err(AssetError::InvalidArchiveDat {
+                reason: "too many paths for startup recognition".into(),
+            });
+        }
         if let Some(list) = self.language_archive.clone().filter(|_| !self.last_path_wins) {
             self.add_archive_paths(&list)?;
         }
@@ -204,6 +228,44 @@ impl ResourceManager {
         self.pacs.values()
     }
 
+    fn confined_file(&self, path: PathBuf) -> Result<PathBuf> {
+        if self.probe_budget.is_none() {
+            return Ok(path);
+        }
+        let resolved = path
+            .canonicalize()
+            .map_err(|error| AssetError::io(&path, error))?;
+        if !resolved.starts_with(&self.root) || !resolved.is_file() {
+            return Err(AssetError::Vfs {
+                path,
+                reason: "startup recognition is confined to the game root".into(),
+            });
+        }
+        Ok(resolved)
+    }
+
+    fn read_loose(&mut self, path: &Path) -> Result<Vec<u8>> {
+        if let Some(budget) = &mut self.probe_budget {
+            let len = vfs::file_len(path)?;
+            take_probe_budget(path, budget, len)?;
+            vfs::read_range(path, 0, len)
+        } else {
+            vfs::read_all(path)
+        }
+    }
+
+    fn read_pac(&mut self, path: &Path, key: &PacKey) -> Result<Option<Vec<u8>>> {
+        self.ensure_pac_loaded(path)?;
+        let pac = &self.pacs[path];
+        let Some(entry) = pac.find_entry(key)? else {
+            return Ok(None);
+        };
+        if let Some(budget) = &mut self.probe_budget {
+            take_probe_budget(path, budget, entry.data_size as usize)?;
+        }
+        Ok(Some(pac.read_entry(entry)?))
+    }
+
     fn try_open_in_base(
         &mut self,
         base: &str,
@@ -212,7 +274,8 @@ impl ResourceManager {
     ) -> Result<Option<LoadedAsset>> {
         let loose = self.loose_path_for_base(base, name);
         if vfs::is_file(&loose) {
-            let bytes = vfs::read_all(&loose)?;
+            let loose = self.confined_file(loose)?;
+            let bytes = self.read_loose(&loose)?;
             return Ok(Some(LoadedAsset {
                 name: name.to_owned(),
                 bytes,
@@ -224,8 +287,8 @@ impl ResourceManager {
         if !vfs::is_file(&pac_path) {
             return Ok(None);
         }
-        let pac = self.ensure_pac_loaded(&pac_path)?;
-        if let Some(bytes) = pac.read_key(key)? {
+        let pac_path = self.confined_file(pac_path)?;
+        if let Some(bytes) = self.read_pac(&pac_path, key)? {
             return Ok(Some(LoadedAsset {
                 name: name.to_owned(),
                 bytes,
@@ -241,18 +304,21 @@ impl ResourceManager {
     fn try_open_in_root(&mut self, name: &str, key: &PacKey) -> Result<Option<LoadedAsset>> {
         let loose = join_pal_path(&self.root, name);
         if vfs::is_file(&loose) {
-            let bytes = vfs::read_all(&loose)?;
+            let loose = self.confined_file(loose)?;
+            let bytes = self.read_loose(&loose)?;
             return Ok(Some(LoadedAsset {
                 name: name.to_owned(),
                 bytes,
                 source: AssetSource::Loose { path: loose },
             }));
         }
+        if self.probe_budget.is_some() {
+            return Ok(None);
+        }
 
         let pac_path = append_pac_extension(&self.root);
         if vfs::is_file(&pac_path) {
-            let pac = self.ensure_pac_loaded(&pac_path)?;
-            if let Some(bytes) = pac.read_key(key)? {
+            if let Some(bytes) = self.read_pac(&pac_path, key)? {
                 return Ok(Some(LoadedAsset {
                     name: name.to_owned(),
                     bytes,
@@ -275,16 +341,21 @@ impl ResourceManager {
         append_pac_extension(&join_pal_path(&self.root, base))
     }
 
-    fn ensure_pac_loaded(&mut self, pac_path: &Path) -> Result<&PacArchive> {
+    fn ensure_pac_loaded(&mut self, pac_path: &Path) -> Result<()> {
         if !self.pacs.contains_key(pac_path) {
-            let pac = PacArchive::from_file(pac_path)?;
+            let pac = PacArchive::from_file_with_probe_budget(pac_path, self.probe_budget.as_mut())?;
             self.pacs.insert(pac_path.to_path_buf(), pac);
         }
-        Ok(self
-            .pacs
-            .get(pac_path)
-            .expect("pac cache entry was just inserted"))
+        Ok(())
     }
+}
+
+pub(crate) fn take_probe_budget(path: &Path, budget: &mut usize, bytes: usize) -> Result<()> {
+    *budget = budget.checked_sub(bytes).ok_or_else(|| AssetError::Vfs {
+        path: path.to_path_buf(),
+        reason: "startup recognition read budget exhausted".into(),
+    })?;
+    Ok(())
 }
 
 fn normalize_relative_path(path: &str) -> String {

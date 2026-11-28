@@ -109,6 +109,12 @@ fn resource_manager_bootstraps_archive_dat_stored_in_data_pac() {
     assert_eq!(asset.bytes, b"Sv20script");
     assert!(matches!(asset.source, pal_asset::AssetSource::Pac { .. }));
 
+    let mut probe = ResourceManager::for_probe(&dir, Nls::ShiftJis).unwrap();
+    probe.select_archive_profile(0).unwrap();
+    let asset = probe.open("script.src").unwrap();
+    assert_eq!(asset.bytes, b"Sv20script");
+    assert!(matches!(asset.source, pal_asset::AssetSource::Pac { .. }));
+
     fs::remove_dir_all(dir).unwrap();
 }
 

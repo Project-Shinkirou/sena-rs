@@ -107,49 +107,6 @@ pub fn game_root(path: &str) -> PathBuf {
         path.to_path_buf()
     }
 }
-/// Recognize Koikake's original executable or its exact Steam release identity.
-pub fn matches_game(root: &Path) -> bool {
-    use std::io::Read;
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return false;
-    };
-    let mut game_exe = false;
-    let mut steam_appid = None;
-    for entry in entries.flatten() {
-        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
-            continue;
-        }
-        let filename = entry.file_name();
-        let filename = filename.to_string_lossy();
-        if filename.eq_ignore_ascii_case("koikake.exe") {
-            return true;
-        }
-        if filename.eq_ignore_ascii_case("game.exe") {
-            game_exe = true;
-        }
-        if filename.eq_ignore_ascii_case("steam_appid.txt") {
-            steam_appid = Some(entry.path());
-        }
-    }
-    if !game_exe {
-        return false;
-    }
-    let Some(path) = steam_appid else {
-        return false;
-    };
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let Ok(metadata) = file.metadata() else {
-        return false;
-    };
-    if !(1..=32).contains(&metadata.len()) {
-        return false;
-    }
-    let mut bytes = [0u8; 32];
-    let bytes = &mut bytes[..metadata.len() as usize];
-    file.read_exact(bytes).is_ok() && bytes.trim_ascii() == b"2242710"
-}
 pub fn surface(settings: &Settings, width: u32, height: u32) -> SurfaceInfo {
     SurfaceInfo {
         kind: SURFACE_CPU,

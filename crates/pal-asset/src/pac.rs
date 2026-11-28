@@ -49,7 +49,14 @@ enum PacStorage {
 
 impl PacArchive {
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
+        Self::from_file_with_probe_budget(path.as_ref(), None)
+    }
+
+    pub(crate) fn from_file_with_probe_budget(
+        path: &Path,
+        budget: Option<&mut usize>,
+    ) -> Result<Self> {
+        let path = path.to_path_buf();
         let len = vfs::file_len(&path)?;
         if len < PAC_RECORD_BASE {
             return Err(AssetError::PacTooSmall { path, len });
@@ -59,6 +66,18 @@ impl PacArchive {
         let buckets = parse_buckets(&path, &header)?;
         let record_table_end = record_table_end(&path, len, &buckets)?;
         let record_bytes_len = record_table_end.saturating_sub(PAC_RECORD_BASE);
+        if let Some(budget) = budget {
+            // Account for repeated bucket ranges as well as physical table bytes.
+            let records: u64 = buckets.iter().map(|bucket| u64::from(bucket.record_count)).sum();
+            let bytes = (records * PAC_RECORD_SIZE as u64)
+                .max(record_bytes_len as u64)
+                .saturating_add(PAC_RECORD_BASE as u64);
+            crate::resource::take_probe_budget(
+                &path,
+                budget,
+                usize::try_from(bytes).unwrap_or(usize::MAX),
+            )?;
+        }
         let record_bytes = if record_bytes_len > 0 {
             vfs::read_range(&path, PAC_RECORD_BASE, record_bytes_len)?
         } else {
