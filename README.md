@@ -21,6 +21,8 @@ CI runs the fork's locked `shinki-emu-sena-rs` adapter tests with `diagnostic-br
 
 The original [MS PGothic fallback](.shinki/MS-PGothic.txt) stays embedded. This workflow does not stage or upload binaries. Redistribution requires separate authorization for the complete embedded font.
 
+Private Framework staging uses [`.shinki/release-attribution.json`](.shinki/release-attribution.json), which records the existing upstream pin and sequence from the Manager inventory. It does not reserve a Git tag or authorize redistribution.
+
 ## Example screenshots
 
 * sena-rs on macOS
