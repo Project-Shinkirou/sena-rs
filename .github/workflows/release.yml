@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "**"
+      - "!shinki-standalone-core-ci"
     tags:
       - "v*"
   pull_request:
