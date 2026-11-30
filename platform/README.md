@@ -32,10 +32,10 @@ controls. The existing release workflow now includes both console artifacts.
 
 ## Continuous integration
 
-[Build Artifacts](../.github/workflows/release.yml) builds Switch and Vita in
-separate Linux x86-64 Docker jobs on pushes, main-branch pull requests, and manual
-workflow dispatch. The existing host-audio library and C input checks remain
-prerequisites. Jobs run directly in siglus_rs's published GHCR images, pinned
+[Build Artifacts](../.github/workflows/upstream-release.yml) builds Switch and
+Vita in separate Linux x86-64 Docker jobs when a version tag is pushed. The
+existing host-audio library and C input checks remain prerequisites. Jobs run
+directly in siglus_rs's published GHCR images, pinned
 by immutable manifest digest. Switch uses its prepared `nightly-2026-01-20`;
 Vita uses its prepared `nightly-2026-09-18`. Neither job rebuilds an SDK image.
 Only the small CMake/Python/patch packaging helpers are installed at job startup.

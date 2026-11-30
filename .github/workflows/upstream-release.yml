@@ -1,17 +1,9 @@
-name: Build Artifacts
+name: Upstream Release
 
 on:
   push:
-    branches:
-      - "**"
-      - "!shinki-standalone-core-ci"
     tags:
       - "v*"
-  pull_request:
-    branches: ["main"]
-  # Lets a build be re-triggered from the Actions tab or `gh workflow run`
-  # without pushing a new commit.
-  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -613,68 +605,6 @@ jobs:
           name: sena-${{ matrix.platform }}-build-log
           path: dist/${{ matrix.platform }}/build.log
           if-no-files-found: warn
-
-  prerelease:
-    name: Publish GitHub Pre-release (non-tag pushes only)
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
-    needs: [meta, linux_x86_64, linux_aarch64, wasm, macos, ios, windows, android, consoles]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: sena-prerelease
-      cancel-in-progress: true
-
-    steps:
-      - name: Download all workflow artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: _artifacts
-
-      - name: Compute short SHA
-        id: vars
-        run: |
-          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-
-      - name: Recreate pre-release from scratch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-
-          if gh release view pre-release >/dev/null 2>&1; then
-            gh release delete pre-release --cleanup-tag -y
-          fi
-
-          NOTES="$(cat <<EOF
-          Rolling pre-release from non-tag push
-
-          Version: v${{ needs.meta.outputs.version }}
-          Commit: ${{ github.sha }}
-          Short SHA: ${{ steps.vars.outputs.short_sha }}
-          EOF
-          )"
-
-          gh release create pre-release \
-            --prerelease \
-            --target "${{ github.sha }}" \
-            --title "sena v${{ needs.meta.outputs.version }} pre-release (${{ steps.vars.outputs.short_sha }})" \
-            --notes "$NOTES"
-
-          gh release upload pre-release \
-            _artifacts/sena-linux-x86_64/sena-linux-x86_64.tar.gz \
-            _artifacts/sena-linux-aarch64/sena-linux-aarch64.tar.gz \
-            _artifacts/sena-wasm/sena-wasm.zip \
-            _artifacts/sena-macos/Sena.dmg \
-            _artifacts/sena-ios/SenaLauncher.ipa \
-            _artifacts/sena-windows/sena.exe \
-            _artifacts/sena-windows/sena_arm64.exe \
-            _artifacts/sena-android/app-release.apk \
-            _artifacts/sena-switch/sena.nro \
-            _artifacts/sena-switch/sena.nro.sha256 \
-            _artifacts/sena-vita/sena.vpk \
-            _artifacts/sena-vita/sena.vpk.sha256
 
   release:
     name: Publish GitHub Release (tags only)
