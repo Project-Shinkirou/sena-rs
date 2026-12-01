@@ -6,7 +6,8 @@ This is a codec implementation integration, not proof that every original PAL
 movie command has been recovered. Source:
 https://github.com/xmoezzz/siglus_rs, commit
 `5f358ef1360b0439e92aed2b749e8f25d8721954`,
-`crates/na_mpeg2_decoder`. Its MPL-2.0 license is retained in the imported crate.
+`crates/na_mpeg2_decoder`. The [decoder notice](../crates/na_mpeg2_decoder/UPSTREAM.md)
+records the retained MPL-2.0 and LGPL-2.1-or-later terms.
 No AGENTS.md exists in that upstream revision. Only video, demux, conversion and
 video pipeline modules were imported; audio and desktop player modules were not.
 Six let chains have equivalent Rust 2021 rewrites to retain the repository's

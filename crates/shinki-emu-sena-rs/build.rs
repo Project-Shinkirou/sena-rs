@@ -37,6 +37,22 @@ fn main() {
             source: root.join(".shinki/MS-PGothic.txt"),
             dest: "licenses/sena-rs/MS-PGothic.txt".into(),
         },
+        BuildAsset {
+            source: root.join("crates/na_wmv_player/LICENSE-LGPL-2.1"),
+            dest: "licenses/sena-rs/LICENSE-LGPL-2.1".into(),
+        },
+        BuildAsset {
+            source: root.join("crates/na_wmv_player/UPSTREAM.md"),
+            dest: "licenses/sena-rs/WMV-WMA-NOTICE.md".into(),
+        },
+        BuildAsset {
+            source: root.join("crates/na_mpeg2_decoder/UPSTREAM.md"),
+            dest: "licenses/sena-rs/MPEG-NOTICE.md".into(),
+        },
+        BuildAsset {
+            source: root.join(".shinki/DECODER-RELINK.md"),
+            dest: "licenses/sena-rs/DECODER-RELINK.md".into(),
+        },
     ];
     write_core_build_manifest(&manifest).expect("writing sena-rs core-build.json");
 }

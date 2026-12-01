@@ -92,7 +92,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc -p shinki-emu-sen
 cargo test --locked -p shinki-emu-sena-rs --lib
 ```
 
-`build.rs` records the actual target/profile and `LICENSE-MPL-2.0` in
+`build.rs` records the actual target/profile and license inputs in
 `OUT_DIR/core-build.json`; Cargo produces `shinki_emu_sena_rs.dll`.
 The embedded adapter accepts Windows x64 MSVC, Linux x64 GNU, both macOS
 architectures and iOS device/simulator targets. ShinkiEMU uses a `cdylib` with
@@ -144,4 +144,8 @@ game-menu save/load, pause/audio, resize/pointer mapping, close/reopen with a he
 CPU lease, and at least one real ending.
 
 ## License
-This project is licensed under the MPL-2.0 License. See [LICENSE](./LICENSE-MPL-2.0) for details.
+Sena project code is under [MPL-2.0](./LICENSE-MPL-2.0). The linked
+[WMV/WMA](./crates/na_wmv_player/UPSTREAM.md) and
+[MPEG-1/2](./crates/na_mpeg2_decoder/UPSTREAM.md) decoders include
+LGPL-2.1-or-later code. See the [corresponding source and relinking instructions](./.shinki/DECODER-RELINK.md)
+and the separate [MS PGothic notice](./.shinki/MS-PGothic.txt).

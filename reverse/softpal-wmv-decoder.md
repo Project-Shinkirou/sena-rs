@@ -2,7 +2,7 @@
 
 ## Provenance and scope
 
-The user authorized reuse of `siglus_rs`. Library sources in `crates/na_wmv_player/src` were synchronized from [xmoezzz/siglus_rs commit 5f358ef1360b0439e92aed2b749e8f25d8721954](https://github.com/xmoezzz/siglus_rs/tree/5f358ef1360b0439e92aed2b749e8f25d8721954/crates/na_wmv_player). MPL-2.0 is retained as `crates/na_wmv_player/LICENSE-MPL-2.0`; `Cargo.toml` declares that license. No source AGENTS.md was present. This is codec-source reuse, not new proof that the SoftPAL engine implements every codec path.
+The user authorized reuse of `siglus_rs`. Library sources in `crates/na_wmv_player/src` were synchronized from [xmoezzz/siglus_rs commit 5f358ef1360b0439e92aed2b749e8f25d8721954](https://github.com/xmoezzz/siglus_rs/tree/5f358ef1360b0439e92aed2b749e8f25d8721954/crates/na_wmv_player). The [decoder notice](../crates/na_wmv_player/UPSTREAM.md) records the retained MPL-2.0 and LGPL-2.1-or-later terms. No source AGENTS.md was present. This is codec-source reuse, not new proof that the SoftPAL engine implements every codec path.
 
 Desktop binaries and their dependency changes were not imported. There are no additional dependencies. Six Rust 2024 let-chain conditions were rewritten equivalently for this crate's Rust 2021 edition and workspace MSRV 1.87. The old two-argument `Wmv3Decoder::decode_frame_owned(payload, pts_ms)` remains available; ASF uses the new explicitly named method with its key-frame hint.
 

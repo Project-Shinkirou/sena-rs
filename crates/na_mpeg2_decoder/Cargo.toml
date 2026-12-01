@@ -3,7 +3,7 @@ name = "na_mpeg2_decoder"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.87"
-license = "MPL-2.0"
+license = "MPL-2.0 AND LGPL-2.1-or-later"
 description = "Pure Rust MPEG-1/2 video decoder from siglus_rs"
 
 [dependencies]
