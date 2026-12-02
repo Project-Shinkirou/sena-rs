@@ -228,6 +228,13 @@ unsafe extern "C" fn open(
                 "game root must be an existing directory",
             ));
         }
+        #[cfg(target_os = "android")]
+        if !pal_vm::ffi::android_context_registered() {
+            return Err(fail(
+                INVALID_STATE,
+                "Android application context is required for audio",
+            ));
+        }
         let owner = Box::new(SessionOwner::open(settings, request)?);
         if owner.shared.cancelled() {
             return Err(fail(CANCELLED, "session open cancelled"));
@@ -477,7 +484,42 @@ unsafe extern "C" fn extension(_name: Bytes, _version: u32, output: *mut *const 
         return INVALID_ARGUMENT;
     }
     output.write(std::ptr::null());
+    #[cfg(target_os = "android")]
+    if _version == ANDROID_CONTEXT_VERSION && _name.len == ANDROID_CONTEXT_EXTENSION.len() {
+        match unsafe { _name.as_slice(ANDROID_CONTEXT_EXTENSION.len()) } {
+            Ok(name) if name == ANDROID_CONTEXT_EXTENSION => {
+                unsafe { output.write((&ANDROID_CONTEXT as *const AndroidContextV1).cast()) };
+                return OK;
+            }
+            Err(status) => return status,
+            Ok(_) => {}
+        }
+    }
     UNSUPPORTED
+}
+
+#[cfg(target_os = "android")]
+static ANDROID_CONTEXT: AndroidContextV1 = AndroidContextV1 {
+    header: Header::of::<AndroidContextV1>(),
+    initialize: Some(initialize_android_context),
+};
+
+#[cfg(target_os = "android")]
+unsafe extern "C" fn initialize_android_context(
+    java_vm: *mut c_void,
+    context: *mut c_void,
+    error: *mut Error,
+) -> Status {
+    boundary(error, || {
+        if java_vm.is_null() || context.is_null() {
+            return Err(check(INVALID_ARGUMENT));
+        }
+        if unsafe { pal_vm::ffi::register_android_context(java_vm, context) } {
+            Ok(())
+        } else {
+            Err(fail(INVALID_STATE, "Android application context is already registered"))
+        }
+    })
 }
 
 #[cfg(test)]

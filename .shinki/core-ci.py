@@ -15,6 +15,8 @@ FEATURE = "diagnostic-bridge"
 TARGETS = {
     "x86_64-pc-windows-msvc": "standalone",
     "x86_64-unknown-linux-gnu": "standalone",
+    "aarch64-linux-android": "standalone",
+    "x86_64-linux-android": "standalone",
     "aarch64-apple-darwin": "standalone",
     "x86_64-apple-darwin": "standalone",
     "aarch64-apple-ios": "signed-input",
@@ -69,6 +71,24 @@ def setup_host(host, env):
         env["MACOSX_DEPLOYMENT_TARGET"] = "13.0"
 
 
+def setup_android(target, env):
+    ndk = env.get("ANDROID_NDK_HOME")
+    if not ndk:
+        raise RuntimeError("Set ANDROID_NDK_HOME to the installed Android NDK")
+    tools = Path(ndk).resolve() / "toolchains/llvm/prebuilt/linux-x86_64/bin"
+    # Match the Android API level used by Shinki external core builds.
+    clang = tools / f"{target}28-clang"
+    clangxx = tools / f"{target}28-clang++"
+    ar = tools / "llvm-ar"
+    if not all(tool.is_file() for tool in (clang, clangxx, ar)):
+        raise RuntimeError("ANDROID_NDK_HOME must contain the Linux x86_64 LLVM toolchain")
+    key = target.replace("-", "_")
+    env[f"CARGO_TARGET_{key.upper()}_LINKER"] = str(clang)
+    env[f"CC_{key}"] = str(clang)
+    env[f"CXX_{key}"] = str(clangxx)
+    env[f"AR_{key}"] = str(ar)
+
+
 def verify_report(path, target):
     library = None
     reports = {}
@@ -117,9 +137,12 @@ def main():
     env = os.environ.copy()
     host = run("rustc", "--print", "host-tuple", capture_output=True, text=True, env=env).stdout.strip()
     apple_mobile = "-apple-ios" in target
+    android = target.endswith("-linux-android")
     expected_host = target
     if apple_mobile:
         expected_host = target.split("-")[0] + "-apple-darwin"
+    elif android:
+        expected_host = "x86_64-unknown-linux-gnu"
     if host != expected_host:
         parser.error(f"{target} requires a {expected_host} runner, found {host}")
     setup_host(host, env)
@@ -127,10 +150,12 @@ def main():
     env.setdefault("SHINKI_EMU_WORK_ROOT", str(out.parent / "native-work"))
     flags = ["--manifest-path", MANIFEST, "--locked", "--release", "--lib", "-p", PACKAGE,
              "--no-default-features", "--features", FEATURE]
+    target_env = env.copy()
+    if android:
+        setup_android(target, target_env)
     print(f"Running {PACKAGE} tests on {host}", flush=True)
     run("cargo", "test", *flags, "--target", host, env=env)
 
-    target_env = env.copy()
     if apple_mobile:
         sdk = "iphoneos" if target == "aarch64-apple-ios" else "iphonesimulator"
         target_env.pop("MACOSX_DEPLOYMENT_TARGET", None)

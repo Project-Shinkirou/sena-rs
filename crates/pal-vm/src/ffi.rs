@@ -599,9 +599,9 @@ pub extern "C" fn sena_host_destroy(handle: *mut c_void) {
 /// dynamic linker refuse to load the library at all
 /// (`dlopen failed: cannot locate symbol "android_main"`), which is what the
 /// launcher saw when it asked the engine for a game's title.
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "desktop"))]
 #[no_mangle]
-pub extern "C" fn android_main(_app: *mut c_void) {
+pub fn android_main(_app: winit::platform::android::activity::AndroidApp) {
     log::warn!(
         "android_main was called, but the Android host drives the engine through JNI"
     );
@@ -631,31 +631,43 @@ fn init_android_diagnostics() {
 #[cfg(not(target_os = "android"))]
 fn init_android_diagnostics() {}
 
-/// Registers the JNI handles the audio backend reaches the platform through.
+#[cfg(target_os = "android")]
+static ANDROID_CONTEXT: OnceLock<(usize, usize)> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn android_context_registered() -> bool {
+    ANDROID_CONTEXT.get().is_some()
+}
+
+/// Registers the JNI handles needed by the audio backend.
 ///
-/// `cpal`'s AAudio host calls `ndk_context::android_context()`, which panics
-/// until the context is registered; that panic unwinds out of `extern "C"` and
-/// aborts the process, so the first SOUND init took the whole player down with
-/// it. `platform/android/app/src/main/cpp/sena_jni.cpp` passes the `JavaVM` and
-/// a global reference to the application context.
+/// # Safety
+/// The pointers must be a valid JavaVM and JNI global reference to the
+/// application context, both owned by the host for the life of the process.
+#[cfg(target_os = "android")]
+pub unsafe fn register_android_context(java_vm: *mut c_void, context: *mut c_void) -> bool {
+    if java_vm.is_null() || context.is_null() {
+        return false;
+    }
+    let handles = (java_vm.addr(), context.addr());
+    *ANDROID_CONTEXT.get_or_init(|| {
+        unsafe { ndk_context::initialize_android_context(java_vm, context) };
+        handles
+    }) == handles
+}
+
+/// Initializes diagnostics and registers the JNI handles for the Sena launcher.
 #[no_mangle]
 pub extern "C" fn sena_android_init_context(java_vm_ptr: *mut c_void, context_ptr: *mut c_void) {
     init_android_diagnostics();
 
     #[cfg(target_os = "android")]
     {
-        if java_vm_ptr.is_null() || context_ptr.is_null() {
-            log::warn!(
-                "sena_android_init_context: null JavaVM or context; audio backends cannot start"
-            );
-            return;
+        if unsafe { register_android_context(java_vm_ptr, context_ptr) } {
+            log::info!("sena_android_init_context: registered the Android context");
+        } else {
+            log::warn!("sena_android_init_context: missing or conflicting Android context");
         }
-        // `initialize_android_context` asserts it is only called once.
-        static ONCE: Once = Once::new();
-        ONCE.call_once(|| unsafe {
-            ndk_context::initialize_android_context(java_vm_ptr, context_ptr);
-        });
-        log::info!("sena_android_init_context: registered the Android context");
     }
 
     #[cfg(not(target_os = "android"))]
