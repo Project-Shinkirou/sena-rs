@@ -2,6 +2,7 @@ name: Publish ShinkiEMU standalone core
 
 on:
   push:
+    branches: ['candidate/core-runtime-v2']
     tags: ['*-shinki-*']
 
 permissions:
@@ -11,8 +12,9 @@ jobs:
   preflight:
     if: >-
       github.repository == 'Project-Shinkirou/sena-rs' &&
-      github.event_name == 'push' && github.event.created && !github.event.deleted &&
-      github.ref_type == 'tag'
+      github.event_name == 'push' && !github.event.deleted &&
+      (github.ref == 'refs/heads/candidate/core-runtime-v2' ||
+       (github.event.created && github.ref_type == 'tag'))
     runs-on: ubuntu-24.04
     env:
       CORE_ATTRIBUTION: .shinki/release-attribution.json
@@ -25,18 +27,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require a release commit on shinki and tracked attribution
+      - name: Verify source provenance and tracked release inputs
         id: release
         shell: bash
         run: |
           set -euo pipefail
-          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/shinki; then
+          if [[ "$GITHUB_REF_TYPE" == tag ]] &&
+             ! git merge-base --is-ancestor HEAD refs/remotes/origin/shinki; then
             echo '::error::The tagged commit must be on the canonical shinki branch'
             exit 1
           fi
           if [[ ! -f "$CORE_ATTRIBUTION" || -L "$CORE_ATTRIBUTION" ]] ||
              ! git ls-files --error-unmatch -- "$CORE_ATTRIBUTION" >/dev/null; then
             echo '::error::The tagged commit must track a release-owner-reviewed .shinki/release-attribution.json'
+            exit 1
+          fi
+          if [[ ! -f .shinki/runtime.json || -L .shinki/runtime.json ]] ||
+             ! git ls-files --error-unmatch -- .shinki/runtime.json >/dev/null; then
+            echo '::error::The tagged commit must track its runtime descriptor'
             exit 1
           fi
           printf 'attribution=%s\ntargets=%s\n' "$CORE_ATTRIBUTION" "$CORE_TARGETS" >> "$GITHUB_OUTPUT"
@@ -47,25 +55,26 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.preflight.outputs.targets) }}
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@fbdd0aeb124eb1e5fa8c5f07929fe77464a35961
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9
     with:
-      corekit-rev: fbdd0aeb124eb1e5fa8c5f07929fe77464a35961
+      corekit-rev: 3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9
       runner: ${{ matrix.target == 'x86_64-pc-windows-msvc' && 'windows-2022' || matrix.target == 'aarch64-apple-darwin' && 'macos-15' || matrix.target == 'x86_64-apple-darwin' && 'macos-15-intel' || 'ubuntu-24.04' }}
       target: ${{ matrix.target }}
       mode: standalone
       plugin-id: sena-rs
       producer: shinki-emu-sena-rs
       attribution: ${{ needs.preflight.outputs.attribution }}
-      upload: true
+      upload: ${{ github.ref_type == 'tag' }}
 
   publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [preflight, stage]
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@25fd3325c0e7cc9dfc22ae552e3af7346c6f253e
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9
     with:
-      corekit-rev: 25fd3325c0e7cc9dfc22ae552e3af7346c6f253e
+      corekit-rev: 3b1d6e97dcfae94a6fa7b2991014cf89ea9059e9
       plugin-id: sena-rs
       targets: ${{ needs.preflight.outputs.targets }}
       attribution: ${{ needs.preflight.outputs.attribution }}

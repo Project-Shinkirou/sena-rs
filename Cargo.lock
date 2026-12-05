@@ -3768,6 +3768,7 @@ dependencies = [
  "pal-asset",
  "pal-vm",
  "pollster 0.4.0",
+ "serde_json",
  "shinki-emu-abi",
  "shinki-emu-build",
  "wgpu 29.0.3",

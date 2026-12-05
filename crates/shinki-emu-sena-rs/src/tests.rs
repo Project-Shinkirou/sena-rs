@@ -24,10 +24,44 @@ fn initialize_test_diagnostics() {
 #[test]
 fn descriptor_and_startup_schema_satisfy_the_abi_contract() {
     initialize_test_diagnostics();
+    let runtime: serde_json::Value =
+        serde_json::from_str(include_str!("../../../.shinki/runtime.json")).unwrap();
+    assert_eq!(runtime["android_context"], "required");
     unsafe {
         let mut descriptor = std::mem::zeroed::<Descriptor>();
-        assert_eq!(describe(&mut descriptor, std::ptr::null_mut()), OK);
+        let mut api = std::ptr::null();
+        assert_eq!(QUERY(ABI_VERSION, &mut api), OK);
+        assert!(!api.is_null());
+        let api = &*api;
+        let mut extension = std::ptr::null();
+        assert_eq!(
+            api.extension.unwrap()(Bytes::new(b"shinki.emu.multi_core"), 1, &mut extension),
+            UNSUPPORTED,
+        );
+        assert!(extension.is_null());
+        let context = api.extension.unwrap()(
+            Bytes::new(b"shinki.emu.android_context"),
+            1,
+            &mut extension,
+        );
+        if cfg!(target_os = "android") {
+            assert_eq!(context, OK);
+            assert!(!extension.is_null());
+        } else {
+            assert_eq!(context, UNSUPPORTED);
+            assert!(extension.is_null());
+        }
+        assert_eq!(api.describe.unwrap()(&mut descriptor, std::ptr::null_mut()), OK);
         assert_eq!(descriptor.validate(), Ok(()));
+        let text = |value: Bytes| value.text(256).unwrap();
+        assert_eq!(runtime["display_name"], text(descriptor.display_name));
+        assert_eq!(
+            runtime["implementations"],
+            serde_json::json!([{
+                "plugin_id": text(descriptor.plugin_id),
+                "family_id": text(descriptor.family_id),
+            }]),
+        );
         let schema =
             std::slice::from_raw_parts(descriptor.configuration, descriptor.configuration_count);
         assert_eq!(validate_config(schema, &[]), Ok(()));
