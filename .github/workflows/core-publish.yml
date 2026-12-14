@@ -2,7 +2,6 @@ name: Publish ShinkiEMU standalone core
 
 on:
   push:
-    branches: ['candidate/core-runtime-v2']
     tags: ['*-shinki-*']
 
 permissions:
@@ -13,8 +12,7 @@ jobs:
     if: >-
       github.repository == 'Project-Shinkirou/sena-rs' &&
       github.event_name == 'push' && !github.event.deleted &&
-      (github.ref == 'refs/heads/candidate/core-runtime-v2' ||
-       (github.event.created && github.ref_type == 'tag'))
+      github.event.created && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     env:
       CORE_ATTRIBUTION: .shinki/release-attribution.json
@@ -52,6 +50,7 @@ jobs:
   stage:
     needs: preflight
     strategy:
+      max-parallel: 2
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.preflight.outputs.targets) }}
