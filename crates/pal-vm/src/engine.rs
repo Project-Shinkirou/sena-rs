@@ -309,10 +309,6 @@ impl Engine {
         self.runtime.as_ref()
     }
 
-    pub fn runtime_mut(&mut self) -> Option<&mut ScriptRuntime> {
-        self.runtime.as_mut()
-    }
-
     pub fn runtime_status(&self) -> &RuntimeStatus {
         &self.last_runtime_status
     }

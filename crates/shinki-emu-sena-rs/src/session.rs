@@ -210,6 +210,7 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
         winit::dpi::PhysicalSize::new(settings.width, settings.height),
     ))?;
     checkpoint(shared)?;
+    engine.set_host_gpu_renderer(true);
     engine.handle_event(PalEvent::Resized {
         width: settings.width,
         height: settings.height,
@@ -251,19 +252,15 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
                     if window.focused == 0 || window.suspended != 0 {
                         engine.clear_input();
                     }
-                    if let Some(runtime) = engine.runtime_mut() {
-                        let system = runtime.system_state_mut();
-                        let (x, y) = system.window_pos();
-                        let mode = system.window_mode();
-                        if window.drawable_width > 0 && window.drawable_height > 0 {
-                            system.confirm_window_geometry(
-                                mode,
-                                x,
-                                y,
-                                window.drawable_width.min(i32::MAX as u32) as i32,
-                                window.drawable_height.min(i32::MAX as u32) as i32,
-                            );
-                        }
+                    engine.handle_event(PalEvent::Focused { focused: window.focused != 0 });
+                    if window.drawable_width > 0 && window.drawable_height > 0
+                        && let Some(runtime) = engine.runtime()
+                    {
+                        let (x, y, _, _, fullscreen) = runtime.window_geometry();
+                        engine.observe_window_geometry(
+                            x, y, window.drawable_width.min(i32::MAX as u32) as i32,
+                            window.drawable_height.min(i32::MAX as u32) as i32, fullscreen,
+                        );
                     }
                     // Manager output O never changes Engine's input/raster coordinate space R.
                 }
@@ -355,6 +352,5 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
             _ => shared.lock().status = SESSION_RUNNING,
         }
     }
-    engine.audio_mut().shutdown()?;
     Ok(())
 }

@@ -498,15 +498,6 @@ impl PalSystemState {
         ready
     }
 
-    /// Confirm platform geometry without emitting another platform request.
-    pub fn confirm_window_geometry(&mut self, mode: i32, x: i32, y: i32, width: i32, height: i32) {
-        self.window_mode = mode;
-        self.window_pos = (x, y);
-        self.window_size = (width.max(1), height.max(1));
-        let rect = PalRectI::new(0, 0, width.max(1), height.max(1));
-        self.windowed_content_rect = rect;
-        self.fullscreen_content_rect = rect;
-    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

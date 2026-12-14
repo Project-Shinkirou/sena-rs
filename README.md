@@ -9,9 +9,8 @@ Specifically, targeted for the game "Koikake".
 
 ## Shinki upstream integration
 
-`shinki-latest` merges upstream `main` at `5ea58b0a02bd591b0267c8b48b6969147c76ccd3`; the only upstream release tag is a prerelease. Published Shinki history and adapter integration remain intact.
+The `shinki` branch integrates [upstream main at 5ea58b0a](https://github.com/xmoezzz/sena-rs/tree/5ea58b0a02bd591b0267c8b48b6969147c76ccd3). PAL owns scheduling, movie playback, audio, game rendering and save restoration. The adapter keeps bounded startup recognition, focus cleanup, the offscreen target and frame leases. A successful load changes the context epoch even when the canvas size is unchanged.
 
-The merge combines upstream movie audio and raster bindings with embedded pause/resume and offscreen rendering. Save restoration keeps the load-generation notification, the loaded checkpoint and upstream click-wait, tips, BGV and dynamic-string state. The pinned Shinki Kira dependency retains its teardown fixes and the upstream codec feature selection. The adapter uses Rust 1.99 and edition 2024.
 The standalone desktop request dispatcher also handles the adapter's explicit cursor visibility request. Cursor-hide duration remains stored native state with an unsupported-operation warning, matching the adapter; no timer units are invented.
 
 
@@ -58,15 +57,15 @@ cargo run -p pal-vm --release --bin sena -- /path/to/game --nls sjis
 application; `read_rgba` copies its final image into reusable caller-owned storage.
 It creates no window or event loop. Input coordinates must use that raster's size.
 
-AudioSystem::shutdown drops the Kira manager on the session thread.
+The session owns the upstream Engine and drops its audio manager on the same thread.
 The upstream vendored Kira 0.12.1 supplies the device backend.
 Sena uses synchronously decoded `StaticSoundData`, not Kira streaming decoders.
 `ScriptRuntime::load_generation` identifies successful native save restores.
 Successful portable and original-save loads re-arm saving from the loaded
 checkpoint, including loads made from a fresh title session. Subsequent saves
 do not require an earlier in-session savepoint or retain an outgoing scene.
-Platform owners drain `system_state_mut().take_window_requests()` and confirm actual
-geometry with `confirm_window_geometry`; this never changes the renderer size.
+The adapter drains `Engine::take_window_requests` and reports actual geometry through
+`Engine::observe_window_geometry`. Output changes do not resize the offscreen raster.
 
 ## Shinki Embedded
 
@@ -78,9 +77,9 @@ this emulator as `plugin_id = "sena-rs"`, the upstream repository name (shown as
 SoftPAL emulator may coexist under its own plugin ID. This does not expand Sena's
 supported-title range or change its native save identity.
 
-Build from this standalone fork with Rust 1.98 or newer and MSVC build tools for
+Build from this standalone fork with Rust 1.99 or newer and MSVC build tools for
 the Windows target. The ABI and host-side build helper use
-`Project-Shinkirou/ShinkiEMU@9cd899babbb54cbc84c3e9fbddfe192c2f9200c8`
+`Project-Shinkirou/ShinkiEMU-CoreKit@58d00070ebe02030de1cde9e3d91abd696201067`
 (C ABI 3), with no adjacent host checkout required. Kira 0.12.1 comes from [vendor/kira](vendor/kira/UPSTREAM.md).
 
 ```bash
@@ -117,12 +116,6 @@ without changing R. Pointer input is in displayed R pixels and goes through
 Sena's existing coordinate conversion once. Save restoration invalidates queued
 input and frame identity.
 No text/resource Hook or host audio mixer is used.
-
-`pal_vm::runtime::visit_multilingual_text_data` exposes read-only data inspection
-through the same UTF-16 record decoder, `TextLang` field selector and boot font
-picker used by the runtime. It visits complete records and returns the selected
-font path without creating a Runtime, running bytecode, initializing devices or
-writing files. Archive-name NLS remains separate from the text language.
 
 Prerequisites are a real native GPU and Kira audio device, a window-capable host,
 and complete game resources/fonts. The read-only probe follows the native

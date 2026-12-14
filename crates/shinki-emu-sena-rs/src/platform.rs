@@ -4,12 +4,7 @@ use pal_vm::{Engine, PalWindowRequest};
 use std::sync::atomic::Ordering;
 
 pub fn service(shared: &Shared, engine: &mut Engine, next_id: &mut u64) -> anyhow::Result<()> {
-    let Some(runtime) = engine.runtime_mut() else {
-        anyhow::bail!("PAL runtime is not booted")
-    };
-    let native = runtime.system_state_mut();
-    let requests = native.take_window_requests();
-    for request in requests {
+    for request in engine.take_window_requests() {
         anyhow::ensure!(!shared.cancelled(), "window request cancelled");
         let mut call = WindowRequest {
             session_epoch: shared.epoch,
@@ -106,9 +101,8 @@ pub fn service(shared: &Shared, engine: &mut Engine, next_id: &mut u64) -> anyho
             result.reserved == 0 && result.valid_fields & required == required,
             "window service omitted actual geometry"
         );
-        let (mut width, mut height) = native.window_size();
-        let (mut x, mut y) = native.window_pos();
-        let mut mode = native.window_mode();
+        let (mut x, mut y, mut width, mut height, mut fullscreen) =
+            engine.runtime().ok_or_else(|| anyhow::anyhow!("PAL runtime is not booted"))?.window_geometry();
         if result.valid_fields & WINDOW_RESULT_SIZE != 0 {
             anyhow::ensure!(
                 result.width > 0
@@ -129,9 +123,9 @@ pub fn service(shared: &Shared, engine: &mut Engine, next_id: &mut u64) -> anyho
                 result.fullscreen <= FULLSCREEN_EXCLUSIVE,
                 "window service returned invalid mode"
             );
-            mode = i32::from(result.fullscreen != FULLSCREEN_WINDOWED);
+            fullscreen = result.fullscreen != FULLSCREEN_WINDOWED;
         }
-        native.confirm_window_geometry(mode, x, y, width, height);
+        engine.observe_window_geometry(x, y, width, height, fullscreen);
     }
     Ok(())
 }

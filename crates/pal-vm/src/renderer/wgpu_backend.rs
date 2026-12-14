@@ -306,18 +306,17 @@ pub struct WgpuBackend {
 
 impl WgpuBackend {
     pub async fn new(window: Arc<Window>, size: PhysicalSize<u32>) -> anyhow::Result<Self> {
-        Self::create(Some(window), size).await
+        let instance = wgpu::Instance::new(
+            wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(window.clone())),
+        );
+        let surface = instance.create_surface(window)?;
+        Self::from_surface(instance, Some(surface), size, cfg!(target_os = "macos")).await
     }
 
-    /// The ordinary GPU renderer, with a texture endpoint instead of a window.
+    /// Share the native pipeline without creating an OS window.
     pub async fn new_offscreen(size: PhysicalSize<u32>) -> anyhow::Result<Self> {
-        Self::create(None, size).await
-    }
-
-    async fn create(window: Option<Arc<Window>>, size: PhysicalSize<u32>) -> anyhow::Result<Self> {
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let surface = window.map(|window| instance.create_surface(window)).transpose()?;
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let surface = None;
         Self::from_surface(instance, surface, size, cfg!(target_os = "macos")).await
     }
 

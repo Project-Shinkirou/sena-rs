@@ -49,12 +49,6 @@ pub struct AudioSystem {
 }
 
 impl AudioSystem {
-    pub fn shutdown(&mut self) -> anyhow::Result<()> {
-        self.enabled = false;
-        drop(self.manager.take());
-        Ok(())
-    }
-
     pub fn new(config: AudioConfig) -> anyhow::Result<Self> {
         #[cfg(feature = "host-audio")]
         let sink = host_backend::AudioSink::default();
@@ -117,7 +111,6 @@ impl AudioSystem {
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }
-
 
     /// Submit a movie soundtrack outside PAL's ordinary sound groups. The
     /// caller owns its handle and synchronizes seek/stop with the movie clock.
@@ -934,14 +927,6 @@ impl AudioSystem {
         slots
             .get_mut(handle.index)
             .ok_or_else(|| anyhow::anyhow!("audio handle {:?} points outside its group", handle))
-    }
-}
-
-impl Drop for AudioSystem {
-    fn drop(&mut self) {
-        if let Err(error) = self.shutdown() {
-            log::error!("native audio shutdown failed after joining its worker: {error:#}");
-        }
     }
 }
 
