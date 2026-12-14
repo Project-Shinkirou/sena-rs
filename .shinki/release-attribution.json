@@ -1,10 +1,10 @@
 {
   "adapter_branch": "shinki",
-  "release_sequence": 2,
+  "release_sequence": 3,
   "upstream_identity": {
     "repo": "https://github.com/xmoezzz/sena-rs",
     "ref_kind": "branch",
     "ref_name": "main",
-    "commit": "7f633dbb89408297827d6c1857eb8e97dc363dff"
+    "commit": "5ea58b0a02bd591b0267c8b48b6969147c76ccd3"
   }
 }

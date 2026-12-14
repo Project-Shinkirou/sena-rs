@@ -13,7 +13,7 @@ use crate::input::PalInputState;
 use crate::platform_time::{Duration, Instant};
 use crate::runtime::{RuntimeStatus, RuntimeTick, ScriptRuntime, ScriptRuntimeConfig, WaitRequest};
 use crate::scene::{DrawCommand, FrameScene};
-use crate::sprite::SpriteSystem;
+use crate::sprite::{SpriteSurfaceId, SpriteSystem};
 use crate::task::TaskSystem;
 
 const MAX_PAL_FRAME_DELTA: Duration = Duration::from_millis(100);
@@ -72,12 +72,31 @@ pub struct Engine {
     last_runtime_status: RuntimeStatus,
     input: PalInputState,
     window_physical_size: (u32, u32),
+    host_gpu_renderer: bool,
     pal_debug: bool,
     last_scene: Option<FrameScene>,
     scene_transition: Option<SceneTransition>,
+    #[cfg(any(feature="nfs", feature="smb"))]
+    network_mount: Option<game_network::fs::Mount>,
 }
 
 impl Engine {
+    /// Read network resources in place; all user data remains under `user_root`.
+    /// The owner must call this on its bootstrap/resource worker.
+    #[cfg(any(feature="nfs", feature="smb"))]
+    pub fn new_network(config:EngineConfig,url:&str,user_root:&std::path::Path)->anyhow::Result<Self> {
+        Self::new_with_resources(config, game_network::Directory::connect(url)?,user_root)
+    }
+    /// Use a host's existing read-only capability, without reconnecting.
+    #[cfg(any(feature="nfs",feature="smb"))]
+    pub fn new_with_resources(mut config:EngineConfig, source:game_network::Directory,user_root:&std::path::Path)->anyhow::Result<Self> {
+        let mount=game_network::fs::Mount::from_directory(source,user_root)?;
+        config.game_root=Some(mount.path().to_owned());
+        let mut engine=Self::new(config)?;
+        engine.network_mount=Some(mount);
+        Ok(engine)
+    }
+
     pub fn set_host_touch_available(&mut self, available: bool) {
         if let Some(runtime) = &mut self.runtime {
             runtime.set_host_touch_available(available);
@@ -85,12 +104,18 @@ impl Engine {
     }
 
     pub fn set_host_gpu_renderer(&mut self, enabled: bool) {
+        self.host_gpu_renderer = enabled;
         if let Some(runtime) = &mut self.runtime {
             runtime.set_host_gpu_renderer(enabled);
         }
     }
 
     pub fn new(config: EngineConfig) -> anyhow::Result<Self> {
+        #[cfg(any(feature="nfs",feature="smb"))]
+        if game_network::fs::is_remote(config.game_root.as_deref().unwrap_or(std::path::Path::new(""))) {
+            game_network::fs::user_root(config.game_root.as_deref().unwrap_or(std::path::Path::new("")))?.ok_or_else(||anyhow::anyhow!("network runtime requires an explicit local user root"))?;
+        }
+
         let (startup_config, resource_manager, core_assets, runtime, last_runtime_status) =
             match &config.game_root {
                 Some(root) => {
@@ -203,6 +228,8 @@ impl Engine {
         );
 
         let mut engine = Self {
+            #[cfg(any(feature="nfs", feature="smb"))]
+            network_mount: None,
             config,
             startup_config,
             resource_manager,
@@ -215,6 +242,7 @@ impl Engine {
             last_runtime_status,
             input: PalInputState::new(),
             window_physical_size: fallback_size,
+            host_gpu_renderer: false,
             pal_debug: pal_debug_enabled(),
             last_scene: None,
             scene_transition: None,
@@ -801,7 +829,7 @@ impl Engine {
             .runtime
             .as_ref()
             .and_then(ScriptRuntime::effect_render_state);
-        let mut scene = self.compose_scene(timing.elapsed, logical_width, logical_height);
+        let mut scene = self.compose_scene(timing, logical_width, logical_height);
         if let Some(effect) = effect {
             if !self.scene_transition.as_ref().is_some_and(|transition| {
                 transition.start_ms == effect.start_ms && transition.effect_id == effect.effect_id
@@ -963,15 +991,21 @@ impl Engine {
 
     fn compose_scene(
         &mut self,
-        elapsed: Duration,
+        timing: FrameTiming,
         logical_width: u32,
         logical_height: u32,
     ) -> FrameScene {
-        let mut scene = FrameScene::from_runtime_status(&self.last_runtime_status, elapsed)
+        let mut scene = FrameScene::from_runtime_status(&self.last_runtime_status, timing.elapsed)
             .with_logical_size(logical_width, logical_height);
         scene.raster_stage = self.sprites.global_raster_stage();
         let mut sprite_commands = self.sprites.commands();
-        sprite_commands.extend(self.sprites.transition_commands());
+        let shake = self.runtime.as_ref().map_or([0, 0], ScriptRuntime::effect_shake_offset);
+        if shake != [0, 0] {
+            translate_scene_commands(&mut sprite_commands, shake[0], shake[1]);
+        }
+        sprite_commands.extend(self.sprites.compose_transitions(
+            &mut scene, timing.frame_index, shake, true,
+        ));
         // Transition sprites participate in the same PAL render tree as normal
         // sprites. Appending them after all live sprites lets background
         // transitions overdraw ADV text/buttons despite lower z/priority.
@@ -980,23 +1014,27 @@ impl Engine {
             crate::scene::DrawCommand::SolidQuad(_) => i32::MAX,
         });
         self.sprites.resolve_main_draw_state(&mut sprite_commands);
+        scene.commands = sprite_commands;
+        scene.materialize_software_crossfades(self.host_gpu_renderer, |id| {
+            self.sprites
+                .surface(SpriteSurfaceId(id.0))
+                .map(|surface| surface.to_scene_texture())
+        });
         let mut used_textures = HashSet::new();
-        for command in &sprite_commands {
+        for command in &scene.commands {
             if let crate::scene::DrawCommand::Sprite(sprite) = command {
                 used_textures.insert(sprite.texture_id);
             }
+        }
+        for fade in &scene.sprite_crossfades {
+            used_textures.extend(fade.layers.iter().map(|layer| layer.texture_id));
         }
         for texture in self.sprites.textures() {
             if used_textures.contains(&texture.id) {
                 scene.textures.push(texture.clone());
             }
         }
-        scene.commands.extend(sprite_commands);
         if let Some(runtime) = self.runtime.as_ref() {
-            let shake = runtime.effect_shake_offset();
-            if shake != [0, 0] {
-                translate_scene_commands(&mut scene.commands, shake[0], shake[1]);
-            }
             if let Some(quad) = runtime.effect_overlay(logical_width, logical_height) {
                 scene
                     .commands
