@@ -356,7 +356,7 @@ unsafe extern "C" fn input(
         Ok(())
     })
 }
-unsafe extern "C" fn control(handle: Session, command: u32, error: *mut Error) -> Status {
+unsafe extern "C" fn control(handle: Session, _command: u32, error: *mut Error) -> Status {
     session_boundary(handle, error, || {
         let owner = owner(handle)?;
         if owner.shared.cancelled() {
@@ -366,14 +366,7 @@ unsafe extern "C" fn control(handle: Session, command: u32, error: *mut Error) -
         if matches!(state.status, SESSION_FAILED | SESSION_FINISHED) {
             return Err(check(INVALID_STATE));
         }
-        match command {
-            CONTROL_PAUSE => state.paused = true,
-            CONTROL_RESUME => state.paused = false,
-            _ => return Err(check(UNSUPPORTED)),
-        }
-        drop(state);
-        owner.shared.wake.notify_all();
-        Ok(())
+        Err(check(UNSUPPORTED))
     })
 }
 unsafe extern "C" fn state(

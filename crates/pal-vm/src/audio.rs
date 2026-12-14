@@ -46,21 +46,12 @@ pub struct AudioSystem {
     pal_time_ms: u32,
     fade_clock_ms: Arc<AtomicU32>,
     group_volumes: BTreeMap<PalSoundGroup, PalVolume>,
-    suspended_sounds: Vec<AudioHandle>,
 }
 
 impl AudioSystem {
-    /// Stop the native backend and wait for its stream-management worker.
-    /// Call on the game owner thread, never from an audio callback.
     pub fn shutdown(&mut self) -> anyhow::Result<()> {
         self.enabled = false;
-        let manager = self.manager.take();
-        #[cfg(all(feature = "device-audio", not(feature = "host-audio"), not(target_arch = "wasm32")))]
-        if let Some(mut manager) = manager {
-            manager.backend_mut().stop_and_join()?;
-        }
-        #[cfg(not(all(feature = "device-audio", not(feature = "host-audio"), not(target_arch = "wasm32"))))]
-        drop(manager);
+        drop(self.manager.take());
         Ok(())
     }
 
@@ -110,7 +101,6 @@ impl AudioSystem {
             pal_time_ms: 0,
             fade_clock_ms: Arc::new(AtomicU32::new(0)),
             group_volumes,
-            suspended_sounds: Vec::new(),
         })
     }
 
@@ -128,32 +118,6 @@ impl AudioSystem {
         self.enabled
     }
 
-    /// Suspend only playing channels; script-paused sounds stay paused on resume.
-    pub fn suspend(&mut self) {
-        if !self.suspended_sounds.is_empty() {
-            return;
-        }
-        for (&group, slots) in &mut self.groups {
-            for (index, slot) in slots.iter_mut().enumerate() {
-                if let Some(sound) = &mut slot.handle {
-                    if matches!(sound.state(), PlaybackState::Playing | PlaybackState::Resuming) {
-                        sound.pause(Tween { duration: std::time::Duration::ZERO, ..Tween::default() });
-                        self.suspended_sounds.push(AudioHandle::new(group, index));
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn unsuspend(&mut self) {
-        while let Some(handle) = self.suspended_sounds.pop() {
-            if let Ok(slot) = self.slot_mut(handle) {
-                if let Some(sound) = &mut slot.handle {
-                    sound.resume(Tween { duration: std::time::Duration::ZERO, ..Tween::default() });
-                }
-            }
-        }
-    }
 
     /// Submit a movie soundtrack outside PAL's ordinary sound groups. The
     /// caller owns its handle and synchronizes seek/stop with the movie clock.

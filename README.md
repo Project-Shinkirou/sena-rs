@@ -58,11 +58,8 @@ cargo run -p pal-vm --release --bin sena -- /path/to/game --nls sjis
 application; `read_rgba` copies its final image into reusable caller-owned storage.
 It creates no window or event loop. Input coordinates must use that raster's size.
 
-`AudioSystem::suspend` / `unsuspend` preserve script-paused channels. A caller that
-pauses engine scheduling must also suspend audio and discard paused wall time.
-On native targets `AudioSystem::shutdown` joins Kira's CPAL stream-management
-worker; its owner-thread destructor provides the same cleanup on early errors.
-Kira remains version 0.12.1, pinned to the narrowly patched native-owner fork.
+AudioSystem::shutdown drops the Kira manager on the session thread.
+The upstream vendored Kira 0.12.1 supplies the device backend.
 Sena uses synchronously decoded `StaticSoundData`, not Kira streaming decoders.
 `ScriptRuntime::load_generation` identifies successful native save restores.
 Successful portable and original-save loads re-arm saving from the loaded
@@ -84,8 +81,7 @@ supported-title range or change its native save identity.
 Build from this standalone fork with Rust 1.98 or newer and MSVC build tools for
 the Windows target. The ABI and host-side build helper use
 `Project-Shinkirou/ShinkiEMU@9cd899babbb54cbc84c3e9fbddfe192c2f9200c8`
-(C ABI 3), with no adjacent host checkout required. Kira 0.12.1 is pinned to
-`523790dbb7ddea5ca432f375a9f3180923f2ea1e` with explicit native CPAL worker shutdown:
+(C ABI 3), with no adjacent host checkout required. Kira 0.12.1 comes from [vendor/kira](vendor/kira/UPSTREAM.md).
 
 ```bash
 cargo build --locked --release --target x86_64-pc-windows-msvc -p shinki-emu-sena-rs --features diagnostic-bridge
@@ -119,7 +115,7 @@ selects 1280×720. `text_language` selects the native `jp` / `cn` / `tc` archive
 The descriptor reports actual logical L and raster R; Manager resize affects O
 without changing R. Pointer input is in displayed R pixels and goes through
 Sena's existing coordinate conversion once. Save restoration invalidates queued
-input and frame identity. Pause stops PAL time and suspends playing Kira channels.
+input and frame identity.
 No text/resource Hook or host audio mixer is used.
 
 `pal_vm::runtime::visit_multilingual_text_data` exposes read-only data inspection
@@ -140,7 +136,7 @@ transforms are retained, not translated into a host resize constraint.
 
 These commands are verification entry points, not a completed playthrough claim.
 Acceptance requires real final-frame comparison with the `sena` command above,
-game-menu save/load, pause/audio, resize/pointer mapping, close/reopen with a held
+game-menu save/load, audio, resize/pointer mapping, close/reopen with a held
 CPU lease, and at least one real ending.
 
 ## License

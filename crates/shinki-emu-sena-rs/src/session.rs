@@ -50,8 +50,6 @@ pub enum Command {
 pub struct State {
     pub status: u32,
     pub error: Error,
-    pub paused: bool,
-    pub suspended: bool,
     pub commands: VecDeque<Command>,
     pub frame: Option<Frame>,
     pub info: SurfaceInfo,
@@ -115,8 +113,6 @@ impl SessionOwner {
             state: Mutex::new(State {
                 status: SESSION_RUNNING,
                 error: Error::default(),
-                paused: false,
-                suspended: request.window.suspended != 0,
                 commands: VecDeque::new(),
                 frame: None,
                 info: config::surface(&settings, 1280, 720),
@@ -235,7 +231,6 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
     ready.send(())?;
     let mut next_frame = Instant::now();
     let clock = Instant::now();
-    let mut audio_paused = false;
     let mut load_generation = 0;
     let mut generation = 0u64;
     let mut commands = VecDeque::new();
@@ -253,7 +248,6 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
         for command in commands.drain(..) {
             match command {
                 Command::Window(window) => {
-                    shared.lock().suspended = window.suspended != 0;
                     if window.focused == 0 || window.suspended != 0 {
                         engine.clear_input();
                     }
@@ -280,26 +274,6 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
             }
         }
         let mut state = shared.lock();
-        let paused = state.paused || state.suspended;
-        if paused != audio_paused {
-            if paused {
-                engine.audio_mut().suspend();
-                engine.clear_input();
-            } else {
-                engine.audio_mut().unsuspend();
-                engine.clear_input();
-            }
-            audio_paused = paused;
-            next_frame = Instant::now();
-        }
-        if paused {
-            state.status = SESSION_PAUSED;
-            let _ = shared
-                .wake
-                .wait_timeout(state, STEP)
-                .unwrap_or_else(|error| error.into_inner());
-            continue;
-        }
         let now = Instant::now();
         if now < next_frame {
             let _ = shared
@@ -311,7 +285,7 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
         drop(state);
         next_frame = now + STEP;
         checkpoint(shared)?;
-        // Same fixed 16ms PAL tick as SenaApplication, with no catch-up after pause.
+        // Same fixed 16ms PAL tick as SenaApplication.
         let frame = engine.update_with_delta(STEP)?;
         engine.input_begin_frame();
         let new_load = engine
