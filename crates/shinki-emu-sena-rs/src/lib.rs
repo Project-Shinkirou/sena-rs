@@ -18,14 +18,11 @@ use std::{
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 const API: CoreApi = CoreApi {
     header: Header::of::<CoreApi>(),
-    initialize: Some(initialize),
+    layout: shinki_emu_abi::CORE_LAYOUT,
     describe: Some(describe),
-    probe: Some(probe),
     open: Some(open),
     input: Some(input),
-    control: Some(control),
     state: Some(state),
-    frame: Some(frame),
     cancel: Some(cancel),
     close: Some(close),
     extension: Some(extension),
@@ -356,19 +353,6 @@ unsafe extern "C" fn input(
         Ok(())
     })
 }
-unsafe extern "C" fn control(handle: Session, _command: u32, error: *mut Error) -> Status {
-    session_boundary(handle, error, || {
-        let owner = owner(handle)?;
-        if owner.shared.cancelled() {
-            return Err(check(CANCELLED));
-        }
-        let mut state = owner.shared.lock();
-        if matches!(state.status, SESSION_FAILED | SESSION_FINISHED) {
-            return Err(check(INVALID_STATE));
-        }
-        Err(check(UNSUPPORTED))
-    })
-}
 unsafe extern "C" fn state(
     handle: Session,
     output: *mut SessionState,
@@ -472,11 +456,22 @@ unsafe extern "C" fn close(handle: Session, error: *mut Error) -> Status {
         Ok(())
     })
 }
+static SERVICES: shinki_emu_abi::StandardExtensions =
+    shinki_emu_abi::standard_extensions!(Some(initialize), Some(probe), None, Some(frame));
+
 unsafe extern "C" fn extension(_name: Bytes, _version: u32, output: *mut *const c_void) -> Status {
     if output.is_null() || !output.is_aligned() {
         return INVALID_ARGUMENT;
     }
     output.write(std::ptr::null());
+    let key = match unsafe { _name.as_slice(isize::MAX as usize) } {
+        Ok(key) => key,
+        Err(status) => return status,
+    };
+    if let Some(table) = SERVICES.resolve(key, _version) {
+        unsafe { output.write(table) };
+        return shinki_emu_abi::OK;
+    }
     #[cfg(target_os = "android")]
     if _version == ANDROID_CONTEXT_VERSION && _name.len == ANDROID_CONTEXT_EXTENSION.len() {
         match unsafe { _name.as_slice(ANDROID_CONTEXT_EXTENSION.len()) } {
@@ -517,3 +512,43 @@ unsafe extern "C" fn initialize_android_context(
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn query_negotiates_v4_frame_and_discovery_tables() {
+    use shinki_emu_abi::*;
+    let mut raw = std::ptr::null();
+    unsafe {
+        assert_eq!(shinki_emu_query(4, &mut raw), OK);
+        let api = &*raw;
+        api.validate().unwrap();
+        let frame = api
+            .table::<CpuFrameV1>(CPU_FRAME_EXTENSION, CpuFrameV1::HEADER)
+            .unwrap()
+            .unwrap();
+        assert!(frame.frame.is_some());
+        let probe = api
+            .table::<ProbeV1>(PROBE_EXTENSION, ProbeV1::HEADER)
+            .unwrap()
+            .unwrap();
+        assert!(probe.probe.is_some());
+        let sink = api
+            .table::<DiagnosticsSinkV1>(DIAGNOSTICS_EXTENSION, DiagnosticsSinkV1::HEADER)
+            .unwrap()
+            .unwrap();
+        assert!(sink.initialize.is_some());
+        assert!(
+            api.table::<SessionControlV1>(SESSION_CONTROL_EXTENSION, SessionControlV1::HEADER)
+                .unwrap()
+                .is_none()
+        );
+        let mut newer = CpuFrameV1::HEADER;
+        newer.version += 1;
+        assert!(
+            api.table::<CpuFrameV1>(CPU_FRAME_EXTENSION, newer)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(shinki_emu_query(3, &mut raw), UNSUPPORTED);
+        assert!(raw.is_null());
+    }
+}
