@@ -71,7 +71,7 @@ impl Settings {
             MAX_CONFIG_FIELDS,
         )?;
         validate_config(&SCHEMA.0, values).map_err(|_| INVALID_ARGUMENT)?;
-        RENDER.validate_request(CAP_RENDER_EXTENT, request.render_extent)?;
+        RENDER.validate_request(true, request.render_extent)?;
         let raster = if request.render_extent == Extent::default() {
             DEFAULT_RASTER
         } else {

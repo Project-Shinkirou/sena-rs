@@ -70,7 +70,7 @@ fn descriptor_and_startup_schema_satisfy_the_abi_contract() {
 
 #[test]
 fn render_extent_requests_stay_within_declared_range() {
-    let capabilities = CAP_CPU_SURFACE | CAP_RENDER_EXTENT;
+    let capabilities = true;
     assert_eq!(config::RENDER.validate(capabilities), Ok(()));
     assert_eq!(
         config::RENDER.validate_request(capabilities, Extent::default()),

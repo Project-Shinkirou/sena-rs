@@ -144,7 +144,7 @@ unsafe extern "C" fn describe(output: *mut Descriptor, error: *mut Error) -> Sta
             family_id: text("softpal"),
             plugin_id: text("sena-rs"),
             version: text(env!("CARGO_PKG_VERSION")),
-            capabilities: CAP_CPU_SURFACE | CAP_RENDER_EXTENT,
+            behavior: Some(shinki_emu_abi::behaviors!(CAP_CPU_SURFACE => 1, CAP_RENDER_EXTENT => 1)),
             formats: FORMATS.0.as_ptr(),
             format_count: FORMATS.0.len(),
             configuration: config::SCHEMA.0.as_ptr(),
@@ -459,7 +459,15 @@ unsafe extern "C" fn close(handle: Session, error: *mut Error) -> Status {
 static SERVICES: shinki_emu_abi::StandardExtensions =
     shinki_emu_abi::standard_extensions!(Some(initialize), Some(probe), None, Some(frame));
 
-unsafe extern "C" fn extension(_name: Bytes, _version: u32, output: *mut *const c_void) -> Status {
+unsafe extern "C" fn extension(
+    name: shinki_emu_abi::Bytes,
+    version: u32,
+    output: *mut *const std::ffi::c_void,
+) -> shinki_emu_abi::Status {
+    unsafe { shinki_emu_abi::extensions_v1(resolve_v1, name, version, output) }
+}
+
+unsafe extern "C" fn resolve_v1(_name: Bytes, _version: u32, output: *mut *const c_void) -> Status {
     if output.is_null() || !output.is_aligned() {
         return INVALID_ARGUMENT;
     }
