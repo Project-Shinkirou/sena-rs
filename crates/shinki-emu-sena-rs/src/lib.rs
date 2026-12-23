@@ -10,7 +10,7 @@ use session::{Command, SessionOwner};
 use std::{
     ffi::c_void,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc,
     },
 };
@@ -186,12 +186,6 @@ unsafe extern "C" fn probe(path: Bytes, output: *mut ProbeResult, error: *mut Er
         Ok(())
     })
 }
-fn valid_window(window: WindowState) -> bool {
-    window.scale_factor.is_finite()
-        && window.scale_factor > 0.0
-        && window.focused <= 1
-        && window.suspended <= 1
-}
 unsafe extern "C" fn open(
     request: *const OpenRequest,
     output: *mut OpenResult,
@@ -206,7 +200,7 @@ unsafe extern "C" fn open(
         if !request.header.accepts::<OpenRequest>()
             || !request.host.header.accepts::<HostServices>()
             || request.session_epoch == 0
-            || !valid_window(request.window)
+            || !request.window.scaled_window_valid()
             || request.host.cancellation.is_cancelled.is_none()
             || (request.host.window.request.is_some() && request.host.window.invalidate.is_none())
         {
@@ -263,7 +257,7 @@ unsafe extern "C" fn input(
         let context = owner.shared.context.load(Ordering::Acquire);
         let mut commands = Vec::with_capacity(events.len());
         for event in events {
-            if event.pressed > 1 || event.repeat > 1 {
+            if !event.key_flags_valid() {
                 return Err(check(INVALID_ARGUMENT));
             }
             if matches!(event.kind, INPUT_POINTER_MOVE | INPUT_POINTER_BUTTON) {
@@ -332,7 +326,7 @@ unsafe extern "C" fn input(
                     })
                 }
                 INPUT_WINDOW => {
-                    if !valid_window(event.window) {
+                    if !event.window.scaled_window_valid() {
                         return Err(check(INVALID_ARGUMENT));
                     }
                     commands.push(Command::Window(event.window));
@@ -371,17 +365,6 @@ unsafe extern "C" fn state(
         };
         Ok(())
     })
-}
-struct Lease {
-    pixels: Arc<Vec<u8>>,
-    count: Arc<AtomicUsize>,
-}
-unsafe extern "C" fn release(owner: *mut c_void) {
-    if !owner.is_null() {
-        let lease = Box::from_raw(owner.cast::<Lease>());
-        lease.count.fetch_sub(1, Ordering::AcqRel);
-        drop(lease);
-    }
 }
 unsafe extern "C" fn frame(
     handle: Session,
@@ -423,21 +406,8 @@ unsafe extern "C" fn frame(
             output.state = FRAME_UNCHANGED;
             return Ok(());
         }
-        owner
-            .leases
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                (count < 3).then_some(count + 1)
-            })
-            .map_err(|_| check(CAPACITY))?;
-        let lease = Box::new(Lease {
-            pixels: Arc::clone(&frame.pixels),
-            count: Arc::clone(&owner.leases),
-        });
-        output.cpu = CpuLease {
-            pixels: Bytes::new(&lease.pixels),
-            owner: Box::into_raw(lease).cast(),
-            release: Some(release),
-        };
+        output.cpu = lease_cpu(&frame.pixels, &owner.leases, |p| p.as_slice())
+            .ok_or_else(|| check(CAPACITY))?;
         output.state = FRAME_READY;
         Ok(())
     })

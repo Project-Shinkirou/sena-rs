@@ -134,17 +134,14 @@ fn startup_schema_rejects_unknown_and_invalid_values() {
 #[test]
 fn released_cpu_lease_needs_no_session_or_device() {
     let pixels = Arc::new(vec![17, 31, 47, 255]);
-    let count = Arc::new(AtomicUsize::new(1));
-    let lease = Box::new(Lease {
-        pixels: Arc::clone(&pixels),
-        count: Arc::clone(&count),
-    });
-    let bytes = Bytes::new(&lease.pixels);
-    let pointer = Box::into_raw(lease).cast();
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let lease = lease_cpu(&pixels, &count, |frame| frame.as_slice()).unwrap();
+    assert_eq!(count.load(Ordering::Acquire), 1);
     drop(pixels);
+    // SAFETY: the consumer owns the only live lease until release.
     unsafe {
-        assert_eq!(bytes.as_slice(4).unwrap(), &[17, 31, 47, 255]);
-        release(pointer);
+        assert_eq!(lease.pixels.as_slice(4).unwrap(), &[17, 31, 47, 255]);
+        lease.release.unwrap()(lease.owner);
     }
     assert_eq!(count.load(Ordering::Acquire), 0);
 }
