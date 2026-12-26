@@ -1,0 +1,13 @@
+{
+  "plugin_id":"sena-rs",
+  "family_id":"softpal",
+  "display_name":"Sena",
+  "version":"0.1.0-web.1",
+  "abi_layout":"53484b4900040002",
+  "target":"wasm32-unknown-unknown",
+  "crate":"shinki-emu-sena-web",
+  "license":"MPL-2.0",
+  "licenses":["LICENSE-MPL-2.0",".shinki/MS-PGothic.txt","crates/na_wmv_player/LICENSE-LGPL-2.1","crates/na_wmv_player/UPSTREAM.md","crates/na_mpeg2_decoder/UPSTREAM.md",".shinki/DECODER-RELINK.md"],
+  "userFiles":["save/"],
+  "settings":[]
+}

@@ -19,6 +19,8 @@ jobs:
     outputs:
       attribution: ${{ steps.release.outputs.attribution }}
       targets: ${{ steps.release.outputs.targets }}
+      web: ${{ steps.release.outputs.web }}
+      all_targets: ${{ steps.release.outputs.all_targets }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -44,7 +46,12 @@ jobs:
             echo '::error::The tagged commit must track its runtime descriptor'
             exit 1
           fi
+          sequence=$(jq -er '.release_sequence' "$CORE_ATTRIBUTION")
+          [[ "$GITHUB_REF_NAME" == "0.1.0-shinki-$sequence" ]]
           CORE_TARGETS=$(python3 .shinki/plan.py release)
+          web=$(jq -er '.target | select(. == "wasm32-unknown-unknown")' .shinki/web-target.json)
+          all_targets=$(jq -c --arg web "$web" '. + [$web]' <<< "$CORE_TARGETS")
+          printf 'web=%s\nall_targets=%s\n' "$web" "$all_targets" >> "$GITHUB_OUTPUT"
           printf 'attribution=%s\ntargets=%s\n' "$CORE_ATTRIBUTION" "$CORE_TARGETS" >> "$GITHUB_OUTPUT"
 
   stage:
@@ -66,9 +73,15 @@ jobs:
       attribution: ${{ needs.preflight.outputs.attribution }}
       upload: ${{ github.ref_type == 'tag' }}
 
+  web:
+    needs: preflight
+    uses: ./.github/workflows/sena-web.yml
+    with:
+      target: ${{ needs.preflight.outputs.web }}
+
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [preflight, stage]
+    needs: [preflight, stage, web]
     permissions:
       contents: write
       actions: read
@@ -76,6 +89,6 @@ jobs:
     with:
       corekit-rev: 66288dd7093d75e70b40e1a18ab2f7f820bfded9
       plugin-id: sena-rs
-      targets: ${{ needs.preflight.outputs.targets }}
+      targets: ${{ needs.preflight.outputs.all_targets }}
       attribution: ${{ needs.preflight.outputs.attribution }}
       artifact-pattern: standalone-sena-rs-*
