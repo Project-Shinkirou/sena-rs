@@ -63,7 +63,8 @@ def setup_host(host, env):
             raise RuntimeError("Visual Studio x64 redistributables are required")
         env["VCToolsRedistDir"] = redist
         export_for_closure(env, "VCToolsRedistDir")
-    elif host == "x86_64-unknown-linux-gnu" and env.get("GITHUB_ACTIONS") == "true":
+    elif (host == "x86_64-unknown-linux-gnu" and env.get("GITHUB_ACTIONS") == "true"
+          and not env.get("SHINKI_BUILD_HOST") and not env.get("FORGEJO_ACTIONS")):
         run("sudo", "apt-get", "update", env=env)
         run("sudo", "apt-get", "install", "-y", "pkg-config", "libasound2-dev",
             "libxkbcommon-dev", "libwayland-dev", env=env)
@@ -143,7 +144,9 @@ def main():
         expected_host = target.split("-")[0] + "-apple-darwin"
     elif android:
         expected_host = "x86_64-unknown-linux-gnu"
-    if host != expected_host:
+    # CoreKit can map either macOS architecture to the other slice's SDK host.
+    mac_cross = host.endswith("-apple-darwin") and target.endswith("-apple-darwin")
+    if host != expected_host and not mac_cross:
         parser.error(f"{target} requires a {expected_host} runner, found {host}")
     setup_host(host, env)
     env.setdefault("CARGO_TARGET_DIR", str(out.parent / "cargo-target"))
@@ -151,7 +154,7 @@ def main():
     flags = ["--manifest-path", MANIFEST, "--locked", "--release", "--lib", "-p", PACKAGE,
              "--no-default-features", "--features", FEATURE]
     target_env = env.copy()
-    if android:
+    if android and not target_env.get(f"CARGO_TARGET_{target.upper().replace('-', '_')}_LINKER"):
         setup_android(target, target_env)
     print(f"Running {PACKAGE} tests on {host}", flush=True)
     run("cargo", "test", *flags, "--target", host, env=env)
