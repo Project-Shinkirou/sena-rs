@@ -314,6 +314,10 @@ impl WgpuBackend {
     }
 
     /// Share the native pipeline without creating an OS window.
+    pub fn output_device(&self) -> (&wgpu::Device, &wgpu::Queue) {
+        (&self.device, &self.queue)
+    }
+
     pub async fn new_offscreen(size: PhysicalSize<u32>) -> anyhow::Result<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = None;
@@ -351,6 +355,15 @@ impl WgpuBackend {
             })
             .await
             .map_err(|err| anyhow::anyhow!("no compatible GPU adapter: {err}"))?;
+        Self::with_adapter(instance, adapter, surface, size, filter_scaled_sprites).await
+    }
+    pub async fn with_adapter(
+        instance: wgpu::Instance,
+        adapter: wgpu::Adapter,
+        surface: Option<wgpu::Surface<'static>>,
+        size: PhysicalSize<u32>,
+        filter_scaled_sprites: bool,
+    ) -> anyhow::Result<Self> {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor::default())
             .await
@@ -790,6 +803,15 @@ impl WgpuBackend {
         scene: &FrameScene,
         fallback_clear: wgpu::Color,
     ) -> anyhow::Result<RenderOutcome> {
+        self.render_into(scene, fallback_clear, None)
+    }
+
+    pub fn render_into(
+        &mut self,
+        scene: &FrameScene,
+        fallback_clear: wgpu::Color,
+        external: Option<&wgpu::TextureView>,
+    ) -> anyhow::Result<RenderOutcome> {
         let resolved = crate::scene::resolve_raster_stage(scene);
         let scene = resolved.as_ref();
         self.sync_textures(scene);
@@ -891,7 +913,13 @@ impl WgpuBackend {
             Some(frame) => &frame.texture,
             None => &self.offscreen.as_ref().expect("offscreen endpoint").texture,
         };
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let owned;
+        let view = if let Some(view) = external {
+            view
+        } else {
+            owned = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            &owned
+        };
         let clear = scene_clear_color(scene, fallback_clear);
         let mut encoder = self
             .device

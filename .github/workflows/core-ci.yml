@@ -34,9 +34,9 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@66288dd7093d75e70b40e1a18ab2f7f820bfded9
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f
     with:
-      corekit-rev: 66288dd7093d75e70b40e1a18ab2f7f820bfded9
+      corekit-rev: de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f
       runner: ${{ matrix.runner }}
       target: ${{ matrix.target }}
       mode: ${{ matrix.mode }}

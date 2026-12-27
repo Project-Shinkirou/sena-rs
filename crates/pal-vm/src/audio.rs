@@ -6,8 +6,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle, StaticSoundSettings};
 use kira::sound::{EndPosition, PlaybackPosition, PlaybackState, Region};
 use kira::{AudioManager, AudioManagerSettings, Frame, Tween};
-#[cfg(not(feature = "host-audio"))]
+#[cfg(not(any(feature = "host-audio", feature = "shinki-audio-output")))]
 use kira::DefaultBackend;
+#[cfg(all(feature = "shinki-audio-output", not(feature = "host-audio")))]
+shinki_emu_kira_output::kira_backend!(DefaultBackend);
 #[cfg(feature = "host-audio")]
 pub mod host_backend;
 #[cfg(feature = "host-audio")]

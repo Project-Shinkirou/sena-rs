@@ -13,7 +13,7 @@ struct Choices([Bytes; 3]);
 unsafe impl Sync for Choices {}
 static LANGUAGES: Choices = Choices([text("jp"), text("cn"), text("tc")]);
 static LANGUAGE_LABELS: Choices = Choices([text("日文"), text("简体中文"), text("繁体中文")]);
-pub struct Schema(pub [ConfigField; 1]);
+pub struct Schema(pub [ConfigField; 2]);
 unsafe impl Sync for Schema {}
 pub static SCHEMA: Schema = Schema([ConfigField {
     id: text("text_language"),
@@ -38,7 +38,7 @@ pub static SCHEMA: Schema = Schema([ConfigField {
     choice_labels: LANGUAGE_LABELS.0.as_ptr(),
     step: 0.0,
     unit: Bytes::EMPTY,
-}]);
+}, shinki_emu_kira_output::field()]);
 pub const DEFAULT_RASTER: Extent = Extent {
     width: 1280,
     height: 720,
@@ -65,12 +65,10 @@ pub struct Settings {
 }
 impl Settings {
     pub unsafe fn read(request: &OpenRequest) -> Result<Self, Status> {
-        let values = borrowed_array(
-            request.configuration,
-            request.configuration_count,
-            MAX_CONFIG_FIELDS,
-        )?;
-        validate_config(&SCHEMA.0, values).map_err(|_| INVALID_ARGUMENT)?;
+        let values = unsafe {
+            borrowed_array(request.configuration, request.configuration_count, MAX_CONFIG_FIELDS)?
+        };
+        unsafe { validate_config(&SCHEMA.0, values) }.map_err(|_| INVALID_ARGUMENT)?;
         RENDER.validate_request(true, request.render_extent)?;
         let raster = if request.render_extent == Extent::default() {
             DEFAULT_RASTER
@@ -78,15 +76,17 @@ impl Settings {
             request.render_extent
         };
         let mut result = Self {
-            root: game_root(request.game_path.text(32768)?),
+            root: game_root(unsafe { request.game_path.text(32768)? }),
             width: raster.width,
             height: raster.height,
             language: TextLang::Jp,
         };
+        let mut audio = "native";
         for entry in values {
-            match entry.id.text(128)? {
+            match unsafe { entry.id.text(128)? } {
+                "headless_audio_device" => audio = unsafe { entry.value.text.text(128)? },
                 "text_language" => {
-                    result.language = match entry.value.text.text(128)? {
+                    result.language = match unsafe { entry.value.text.text(128)? } {
                         "jp" => TextLang::Jp,
                         "cn" => TextLang::Cn,
                         "tc" => TextLang::Tc,
@@ -95,6 +95,9 @@ impl Settings {
                 }
                 _ => return Err(INVALID_ARGUMENT),
             }
+        }
+        if !shinki_emu_kira_output::validate(audio) {
+            return Err(INVALID_ARGUMENT);
         }
         Ok(result)
     }
@@ -121,4 +124,26 @@ pub fn surface(settings: &Settings, width: u32, height: u32) -> SurfaceInfo {
         },
         stride: u64::from(settings.width) * 4,
     }
+}
+
+#[test]
+fn clocked_output_requires_isolated_selection() {
+    let field = shinki_emu_kira_output::field();
+    let entry = ConfigEntry {
+        id: field.id,
+        value: ConfigValue {
+            text: Bytes::from_static(b"nullaudiodevice"),
+            ..field.default_value
+        },
+    };
+    // SAFETY: only nullable pointers, integer fields and lengths in the empty request.
+    let mut request: OpenRequest = unsafe { std::mem::zeroed() };
+    request.game_path = Bytes::from_static(b"fixture");
+    request.configuration = &entry;
+    request.configuration_count = 1;
+    // SAFETY: the request borrows the live entry and static strings above.
+    assert_eq!(
+        unsafe { Settings::read(&request) }.is_ok(),
+        shinki_emu_kira_output::requested()
+    );
 }

@@ -36,6 +36,7 @@ path = "src/dump_resource.rs"
 required-features = ["cli"]
 
 [features]
+shinki-audio-output = ["dep:shinki-emu-kira-output"]
 nfs = ["dep:game-network", "game-network/nfs", "pal-asset/nfs"]
 smb = ["dep:game-network", "game-network/smb", "pal-asset/smb"]
 default = ["desktop", "device-audio"]
@@ -98,3 +99,9 @@ web-sys = { version = "0.3", features = [
     "Window",
 ] }
 web-time = "1.1"
+
+
+[dependencies.shinki-emu-kira-output]
+git = "https://github.com/Project-Shinkirou/ShinkiEMU-CoreKit"
+rev = "de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f"
+optional = true

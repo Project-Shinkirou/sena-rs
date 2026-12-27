@@ -52,6 +52,7 @@ pub struct State {
     pub error: Error,
     pub commands: VecDeque<Command>,
     pub frame: Option<Frame>,
+    pub newest: u64,
     pub info: SurfaceInfo,
     pub started: bool,
 }
@@ -115,6 +116,7 @@ impl SessionOwner {
                 error: Error::default(),
                 commands: VecDeque::new(),
                 frame: None,
+                newest: 0,
                 info: config::surface(&settings, 1280, 720),
                 started: false,
             }),
@@ -125,12 +127,14 @@ impl SessionOwner {
             host: Host(request.host),
         });
         let (sender, receiver) = mpsc::sync_channel(1);
+        #[cfg(windows)]
+        let output = unsafe { gpu_interop::Output::negotiate(request, gpu_interop::Format::Rgba) };
         let thread_shared = Arc::clone(&shared);
         let worker = thread::Builder::new()
             .name("sena-native".into())
             .spawn(move || {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    run(&thread_shared, settings, sender)
+                    run(&thread_shared, settings, sender, #[cfg(windows)] output)
                 }));
                 match outcome {
                     Ok(Ok(())) => {
@@ -194,7 +198,12 @@ fn checkpoint(shared: &Shared) -> anyhow::Result<()> {
     anyhow::ensure!(!shared.cancelled(), "session cancelled");
     Ok(())
 }
-fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyhow::Result<()> {
+fn run(
+    shared: &Shared,
+    settings: Settings,
+    ready: mpsc::SyncSender<()>,
+    #[cfg(windows)] mut output: Option<gpu_interop::Output>,
+) -> anyhow::Result<()> {
     checkpoint(shared)?;
     let mut engine = Engine::new(EngineConfig {
         game_root: Some(settings.root.clone()),
@@ -206,9 +215,22 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
         engine.audio().is_enabled(),
         "native Kira audio device is unavailable"
     );
-    let mut gpu = pollster::block_on(pal_vm::renderer::WgpuBackend::new_offscreen(
-        winit::dpi::PhysicalSize::new(settings.width, settings.height),
-    ))?;
+    let size = winit::dpi::PhysicalSize::new(settings.width, settings.height);
+    let mut gpu = pollster::block_on(async {
+        #[cfg(windows)]
+        if output.is_some() {
+            if let Some((instance, adapter)) = output.as_ref().unwrap().host_adapter().await
+                && let Ok(gpu) = pal_vm::renderer::WgpuBackend::with_adapter(
+                    instance, adapter, None, size, false,
+                )
+                .await
+            {
+                return Ok(gpu);
+            }
+            output = None;
+        }
+        pal_vm::renderer::WgpuBackend::new_offscreen(size).await
+    })?;
     checkpoint(shared)?;
     engine.set_host_gpu_renderer(true);
     engine.handle_event(PalEvent::Resized {
@@ -300,6 +322,7 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
             if new_load != load_generation || state.info.logical != info.logical {
                 load_generation = new_load;
                 state.frame = None;
+                state.newest=0;
                 state.commands.clear();
                 state.info = info;
                 generation = 0;
@@ -314,7 +337,24 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
         }
         crate::platform::service(shared, &mut engine, &mut window_request_id)?;
         checkpoint(shared)?;
-        if let Some(buffer) = buffers
+        #[cfg(windows)]
+        let pushed=if let Some(out)=output.as_mut(){
+            let next=generation.checked_add(1).ok_or_else(||anyhow::anyhow!("frame generation exhausted"))?;
+            let (device,queue)=gpu.output_device();
+            if let Some(target)=out.acquire(device,queue,(info.logical.width,info.logical.height),(info.raster.width,info.raster.height),shared.context.load(Ordering::Acquire),next){
+                gpu.render_into(&frame.scene,pal_vm::RendererConfig::default().clear_color,Some(&target.view))?;
+                let mut state=shared.lock();
+                if out.present(target){
+                    generation=next;
+                    state.newest=generation;
+                    state.info=info;
+                }
+                true
+            }else{false}
+        }else{false};
+        #[cfg(not(windows))]
+        let pushed=false;
+        if !pushed && let Some(buffer) = buffers
             .iter_mut()
             .find(|buffer| Arc::strong_count(buffer) == 1)
         {
@@ -325,6 +365,7 @@ fn run(shared: &Shared, settings: Settings, ready: mpsc::SyncSender<()>) -> anyh
                 .ok_or_else(|| anyhow::anyhow!("frame generation exhausted"))?;
             let mut state = shared.lock();
             state.info = info;
+            state.newest=generation;
             state.frame = Some(Frame {
                 identity: FrameIdentity {
                     session_epoch: shared.epoch,

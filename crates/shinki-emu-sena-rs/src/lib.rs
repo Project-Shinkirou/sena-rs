@@ -264,10 +264,7 @@ unsafe extern "C" fn input(
                 if event.displayed.session_epoch != owner.shared.epoch
                     || event.displayed.output_epoch != context
                     || event.displayed.generation == 0
-                    || state
-                        .frame
-                        .as_ref()
-                        .is_none_or(|frame| event.displayed.generation > frame.identity.generation)
+                    || event.displayed.generation > state.newest
                 {
                     return Err(check(STALE_CONTEXT));
                 }
