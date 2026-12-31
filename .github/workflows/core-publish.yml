@@ -47,7 +47,8 @@ jobs:
             exit 1
           fi
           sequence=$(jq -er '.release_sequence' "$CORE_ATTRIBUTION")
-          [[ "$GITHUB_REF_NAME" == "0.1.0-shinki-$sequence" ]]
+          version=$(jq -er '.version | strings | select(length > 0)' .shinki/release-base.json)
+          [[ "$GITHUB_REF_NAME" == "$version-shinki-$sequence" ]]
           CORE_TARGETS=$(python3 .shinki/plan.py release)
           web=$(jq -er '.target | select(. == "wasm32-unknown-unknown")' .shinki/web-target.json)
           all_targets=$(jq -c --arg web "$web" '. + [$web]' <<< "$CORE_TARGETS")
@@ -61,9 +62,9 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(needs.preflight.outputs.targets) }}
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-ci.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       runner: ${{ matrix.target == 'x86_64-pc-windows-msvc' && 'windows-2022' || matrix.target == 'aarch64-apple-darwin' && 'macos-15' || matrix.target == 'x86_64-apple-darwin' && 'macos-15-intel' || 'ubuntu-24.04' }}
       target: ${{ matrix.target }}
       mode: standalone
@@ -85,9 +86,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f
+    uses: Project-Shinkirou/ShinkiEMU-CoreKit/.github/workflows/core-publish.yml@0799e98441e2d7ae71405dd9f212df2a72a4225e
     with:
-      corekit-rev: de186c4dc8a4c6b5da31b986d3fd4b2b01783e7f
+      corekit-rev: 0799e98441e2d7ae71405dd9f212df2a72a4225e
       plugin-id: sena-rs
       targets: ${{ needs.preflight.outputs.all_targets }}
       attribution: ${{ needs.preflight.outputs.attribution }}
